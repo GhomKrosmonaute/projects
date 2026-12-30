@@ -20,6 +20,14 @@ pnpm check && cargo test --workspace
 
 Dans Paramètres > Ajouter un agent, ou avec un fichier TOML dans `agents/` du dossier de configuration (`~/.config/ghom-projects` sous Linux). Les définitions fournies dans [crates/core/agents](crates/core/agents) servent d'exemple.
 
+## Site
+
+Le site [projects.ghom.fr](https://projects.ghom.fr) est dans [site](site) (Astro, anglais et français). Vercel le publie à chaque push sur `main`.
+
+```sh
+pnpm --filter site dev
+```
+
 ## Publier une version
 
 1. Une seule fois : ajouter le secret GitHub Actions `TAURI_SIGNING_PRIVATE_KEY`, avec la clé privée qui correspond à `pubkey` dans `crates/app/tauri.conf.json`. Sans cette clé, les applications installées ne peuvent plus être mises à jour.

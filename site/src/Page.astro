@@ -1,0 +1,236 @@
+---
+import "@fontsource-variable/rubik";
+import "@fontsource-variable/jetbrains-mono";
+import "./style.css";
+import type { Text } from "./lib/text";
+
+const { t } = Astro.props as { t: Text };
+const repo = "https://github.com/GhomKrosmonaute/projects";
+const path = t.lang === "en" ? "/" : "/fr";
+const url = new URL(path, Astro.site).href;
+const og = new URL("/og.png", Astro.site).href;
+const build = `git clone ${repo}\ncd projects\npnpm install\npnpm tauri build`;
+// Lanes of the small graph: [lane, lines drawn behind the row]
+const lanes = ["M12 15V45", "M12 -15V45", "M12 -15V45M12 15C12 32 30 28 30 45", "M12 -15V45M30 -15V45", "M12 -15V45M30 -15V15C30 32 12 28 12 45", "M12 -15V15"];
+---
+<!doctype html>
+<html lang={t.lang}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>{t.title}</title>
+    <meta name="description" content={t.description} />
+    <meta name="theme-color" content="#5865f2" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="canonical" href={url} />
+    <link rel="alternate" hreflang="en" href={new URL("/", Astro.site)} />
+    <link rel="alternate" hreflang="fr" href={new URL("/fr", Astro.site)} />
+    <link rel="alternate" hreflang="x-default" href={new URL("/", Astro.site)} />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={t.title} />
+    <meta property="og:description" content={t.description} />
+    <meta property="og:url" content={url} />
+    <meta property="og:image" content={og} />
+    <meta name="twitter:card" content="summary_large_image" />
+  </head>
+  <body>
+    <a class="skip" href="#main">{t.skip}</a>
+    <div class="hero">
+      <header class="top wrap">
+        <a class="logo" href={path}>
+          <svg viewBox="90 80 300 350" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="40" stroke-linecap="round"><path d="M176 150v212M176 300c0-70 160-40 160-112" /></g><g fill="currentColor"><circle cx="176" cy="132" r="46" /><circle cx="176" cy="380" r="46" /><circle cx="336" cy="170" r="46" /></g></svg>
+          Ghom Projects
+        </a>
+        <nav>
+          <a class="wide" href="#relay">{t.nav.relay}</a>
+          <a class="wide" href="#editor">{t.nav.editor}</a>
+          <a class="wide" href="#worktrees">{t.nav.worktrees}</a>
+          <a class="wide" href="#agents">{t.nav.agents}</a>
+          <a href={t.other.href} hreflang={t.other.lang} lang={t.other.lang}>{t.other.label}</a>
+          <a href={repo}>GitHub</a>
+        </nav>
+      </header>
+
+      <div class="pitch wrap">
+        <svg class="rails" viewBox="0 0 520 760" aria-hidden="true">
+          <g fill="none" stroke-width="46" stroke-linecap="round">
+            <path class="r2" pathLength="1" d="M190 470C190 300 420 380 420 190" />
+            <path class="r1" pathLength="1" d="M190 110V780" />
+          </g>
+          <g class="dots"><circle cx="190" cy="110" r="56" /><circle cx="420" cy="180" r="56" /></g>
+        </svg>
+        <div class="words">
+          <h1>{t.hero.h1}</h1>
+          <p>{t.hero.p}</p>
+          <div class="cta">
+            <a class="button sun" data-download data-label={t.hero.download} href={repo}>{t.hero.source}</a>
+            <a class="button ghosty" href="#demo">{t.hero.how}</a>
+          </div>
+          <small>{t.hero.note}</small>
+        </div>
+      </div>
+    </div>
+
+    <main id="main">
+      <section id="demo" class="demo wrap" aria-label={t.app.label}>
+        <div class="app" data-stage="0">
+          <div class="bar">
+            <span>{t.app.home}</span><span class="on">shop</span><span>bot</span><span class="right">{t.app.settings}</span>
+          </div>
+          <div class="cols">
+            <div class="side">
+              <b>Worktrees</b>
+              <span class="tree on">feat/dark-theme</span>
+              <span class="ag"><i></i><span><span data-agent>Claude Code</span><em data-state data-working={t.app.working} data-waiting={t.app.waiting} data-out={t.app.out}>{t.app.working}</em></span></span>
+              <span class="tree">main</span>
+              <span class="tree">fix/login</span>
+              <span class="new">{t.app.newWorktree}</span>
+            </div>
+            <div class="mid">
+              <div class="tabs"><span class="on" data-agent>Claude Code</span><span>{t.app.changes}</span><span>{t.app.files}</span><span class="go">{t.app.launch}</span></div>
+              <div class="term" aria-live="polite">
+                <p class="you">{t.app.ask}</p>
+                {t.app.claude.map((l) => <p class="c1">{l}</p>)}
+                <p class="halt" data-at="1">{t.app.limit}</p>
+                <p class="mark agy" data-at="2"><span>{t.app.relay}</span></p>
+                {t.app.agy.map((l, i) => <p class="c2" data-at={3 + i}>{l}</p>)}
+                <p class="mark" data-at="7"><span>{t.app.back}</span></p>
+                {t.app.claudeBack.map((l) => <p class="c1" data-at="8">{l}</p>)}
+              </div>
+            </div>
+            <div class="graph" aria-hidden="true">
+              <div class="acts"><span>Fetch</span><span>Pull</span><span>Push</span></div>
+              {t.app.commits.map((c, i) => (
+                <div class="row">
+                  <svg viewBox="0 0 42 30"><path d={lanes[i]} />{i === 3 || i === 4 ? <><circle class="b" cx="30" cy="15" r="5" /></> : <circle cx="12" cy="15" r={i ? 5 : 6} class={i ? "" : "head"} />}</svg>
+                  {i === 0 && <u>feat/dark-theme</u>}{i === 1 && <u class="dim">main</u>}
+                  <span>{c}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+        <div class="control">
+          <div class="quota"><span>{t.app.quota}</span><div class="gauge"><i></i></div><output>34 %</output></div>
+          <button class="button ink" data-play data-refill={t.app.refill} data-again={t.app.again}>{t.app.drain}</button>
+        </div>
+      </section>
+
+      <section id="relay" class="stop" style="--c:var(--claude)">
+        <div class="wrap">
+          <svg class="sweep" viewBox="0 0 1240 240" aria-hidden="true"><path d="M965 -10V60C965 150 900 150 820 150H130C60 150 32 180 32 242" /></svg>
+          <h2>{t.relay.h2}</h2>
+          <p class="lead">{t.relay.p}</p>
+          <div class="track">
+            <svg viewBox="0 0 1000 170" preserveAspectRatio="none" aria-hidden="true">
+              <path class="idle" d="M300 40H700" /><path class="cl" d="M0 40H270" /><path class="cl" d="M730 40H1000" />
+              <path class="ag" d="M270 40C330 40 300 130 360 130H640C700 130 670 40 730 40" />
+            </svg>
+            <span class="tag cl" style="left:0">Claude Code</span><span class="tag ag">Antigravity</span><span class="tag cl end">Claude Code</span>
+          </div>
+          <ol>{t.relay.steps.map(([a, b]) => <li><h3>{a}</h3><p>{b}</p></li>)}</ol>
+          <p class="aside">{t.relay.end}</p>
+        </div>
+      </section>
+
+      <section id="editor" class="stop b" style="--c:var(--agy)">
+        <div class="wrap split">
+          <svg class="joint" viewBox="0 0 112 130" aria-hidden="true"><path d="M32 -2V10C32 80 80 60 80 132" /></svg>
+          <div>
+            <h2>{t.editor.h2}</h2>
+            <p class="lead">{t.editor.p}</p>
+            <p class="aside">{t.editor.priv}</p>
+          </div>
+          <div class="code" role="group" aria-label={t.editor.label}>
+            <div class="path">src/cart.rs</div>
+            <pre tabindex="0" aria-live="polite"><code data-code></code></pre>
+            <div class="scopes">
+              <div class="seg">{t.editor.scopes.map((s, i) => <button data-scope={i} aria-pressed={i === 1 ? "true" : "false"}>{s}</button>)}</div>
+              <button class="button blurple" data-accept data-reset={t.editor.reset}>{t.editor.accept}</button>
+            </div>
+            <small>{t.editor.keys}</small>
+          </div>
+        </div>
+      </section>
+
+      <section id="worktrees" class="stop dark" style="--c:var(--codex)">
+        <div class="wrap">
+          <svg class="joint" viewBox="0 0 112 130" aria-hidden="true"><path d="M80 -2V10C80 80 32 60 32 132" /></svg>
+          <h2>{t.trees.h2}</h2>
+          <p class="lead">{t.trees.p}</p>
+          <div class="branches">
+            <svg viewBox="0 0 630 300" role="group" aria-label={t.trees.pick}>
+              <g fill="none" stroke-width="16" stroke-linecap="round">
+                <path class="b1" d="M150 150C230 150 210 50 290 50H600" />
+                <path class="b2" d="M310 150C390 150 370 250 450 250H600" />
+                <path class="b0" d="M30 150H600" />
+              </g>
+              <g class="pts"><circle cx="30" cy="150" r="15" /><circle cx="150" cy="150" r="15" /><circle cx="310" cy="150" r="15" /><circle cx="460" cy="150" r="15" /><circle class="p1" cx="330" cy="50" r="15" /><circle class="p1" cx="460" cy="50" r="15" /><circle class="p2" cx="500" cy="250" r="15" /></g>
+              <g class="heads"><circle data-head="1" cx="600" cy="50" r="24" /><circle data-head="0" cx="600" cy="150" r="24" /><circle data-head="2" cx="600" cy="250" r="24" /></g>
+            </svg>
+            <div class="picks">
+              {[1, 0, 2].map((i) => <button class={`pick k${i}`} data-pick={i} data-info={JSON.stringify(t.trees.branches[i])} aria-pressed={i === 1 ? "true" : "false"}>{t.trees.branches[i].name}</button>)}
+            </div>
+            <dl aria-live="polite">
+              <div><dt>{t.trees.folder}</dt><dd data-f="dir">{t.trees.branches[1].dir}</dd></div>
+              <div><dt>{t.trees.agent}</dt><dd data-f="agent">{t.trees.branches[1].agent}</dd></div>
+              <div><dt>{t.trees.state}</dt><dd data-f="state">{t.trees.branches[1].state}</dd></div>
+            </dl>
+          </div>
+          <p class="aside">{t.trees.limits}</p>
+        </div>
+      </section>
+
+      <section id="agents" class="stop b" style="--c:var(--blurple)">
+        <div class="wrap split">
+          <svg class="joint" viewBox="0 0 112 130" aria-hidden="true"><path d="M32 -2V10C32 80 80 60 80 132" /></svg>
+          <div>
+            <h2>{t.agents.h2}</h2>
+            <p class="lead">{t.agents.p}</p>
+            <form class="maker">
+              <label>{t.agents.name}<input name="name" value="Robo" maxlength="40" autocomplete="off" /></label>
+              <label>{t.agents.command}<input name="command" value="robo" maxlength="80" autocomplete="off" spellcheck="false" /></label>
+              <label>{t.agents.skip}<input name="skip" value="--yes" maxlength="80" autocomplete="off" spellcheck="false" /></label>
+            </form>
+          </div>
+          <div class="code">
+            <div class="path" data-file aria-label={t.agents.file}>agents/robo.toml</div>
+            <pre><code data-toml></code></pre>
+            <small>{t.agents.more}</small>
+          </div>
+        </div>
+      </section>
+
+      <section class="stop warn" style="--c:var(--sun)">
+        <div class="wrap"><svg class="joint" viewBox="0 0 112 130" aria-hidden="true"><path d="M80 -2V10C80 80 32 60 32 132" /></svg><h2>{t.warn.h2}</h2><p class="lead">{t.warn.p}</p></div>
+      </section>
+
+      <section id="get" class="stop last" style="--c:#fff">
+        <div class="wrap">
+          <svg class="rails" viewBox="0 0 520 760" aria-hidden="true"><g fill="none" stroke-width="46" stroke-linecap="round"><path d="M190 470C190 300 420 380 420 190" /><path d="M190 110V900" /></g><circle cx="190" cy="110" r="56" /><circle cx="420" cy="180" r="56" /></svg>
+          <h2>{t.get.h2}</h2>
+          <p class="lead" data-soon>{t.get.soon}</p>
+          <p class="lead" data-ready hidden>{t.get.ready}</p>
+          <div class="shell" data-soon><pre><code>{build}</code></pre><button data-copy={build} data-done={t.get.copied}>{t.get.copy}</button></div>
+          <div class="cta">
+            <a class="button sun" data-download data-label={t.hero.download} href={repo}>{t.get.star}</a>
+            <a class="button ghosty" data-soon href="https://v2.tauri.app/start/prerequisites/">{t.get.guide}</a>
+            <a class="button ghosty" data-ready hidden href={`${repo}/releases/latest`}>{t.get.all}</a>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <span>{t.foot.by}</span>
+        <a href="https://buymeacoffee.com/ghom">{t.foot.coffee}</a>
+        <a href={`${repo}/issues`}>{t.foot.issue}</a>
+        <a href={`https://bot-ts.ghom.fr${t.lang === "fr" ? "/fr" : ""}`}>{t.foot.bot}</a>
+      </div>
+    </footer>
+    <script>
+      import "./lib/page";
+    </script>
+  </body>
+</html>
