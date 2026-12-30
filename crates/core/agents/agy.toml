@@ -1,0 +1,58 @@
+schema = 1
+id = "agy"
+name = "Antigravity"
+
+[launch]
+command = ["agy"]
+skip_permissions_args = ["--dangerously-skip-permissions"]
+model_args = ["--model", "{model}"]
+prompt_args = ["--prompt-interactive", "{prompt}"]
+
+[trust]
+pattern = 'Do you trust the contents of this project\?'
+selected = '(?m)^\s*> Yes, I trust'
+next = "\u001b[B"
+accept = "\r"
+
+[resume]
+args = ["--conversation", "{session_id}"]
+
+# agy picks its own conversation id. Its history file only lists typed prompts, so read the launch log.
+[discover]
+log_args = ["--log-file", "{log_file}"]
+pattern = 'Created conversation (?P<id>[0-9a-f-]{36})'
+
+[transcript]
+glob = "~/.gemini/antigravity-cli/brain/{session_id}/.system_generated/logs/transcript.jsonl"
+
+[[transcript.rules]]
+event = "user"
+when = { "/type" = "USER_INPUT" }
+text = "/content"
+
+[[transcript.rules]]
+event = "assistant"
+when = { "/type" = "PLANNER_RESPONSE", "/status" = "DONE" }
+text = "/content"
+
+[[transcript.rules]]
+event = "turn_end"
+when = { "/type" = "PLANNER_RESPONSE", "/status" = "DONE" }
+absent = ["/tool_calls"]
+
+[quota]
+command = ["agy", "usage", "--json"]
+windows = "/command/data/groups/*/buckets/*"
+name = "/id"
+remaining_fraction = "/remaining_fraction"
+reset = "/reset_time"
+retry_after_secs = 1800
+scopes = [
+  { model = "^(claude|gpt)", window = "^3p-" },
+  { model = "", window = "^gemini-" },
+]
+
+[completion]
+command = ["agy", "-p", "{prompt}", "--model", "{model}"]
+model = "gemini-helium-low"
+timeout_secs = 15

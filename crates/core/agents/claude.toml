@@ -1,0 +1,82 @@
+schema = 1
+id = "claude"
+name = "Claude Code"
+
+[launch]
+command = ["claude"]
+skip_permissions_args = ["--dangerously-skip-permissions"]
+model_args = ["--model", "{model}"]
+prompt_args = ["{prompt}"]
+session_args = ["--session-id", "{session_id}"]
+# An agent started from inside another Claude Code session must not inherit its identity.
+unset_env = [
+  "CLAUDECODE", "CLAUDE_PID", "CLAUDE_EFFORT", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_SESSION_ID",
+  "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_EXECPATH", "CLAUDE_CODE_MESSAGING_SOCKET",
+  "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_CODE_CHILD_NOTES_DIR", "CLAUDE_CODE_SESSION_ATTENDED",
+]
+
+[trust]
+pattern = 'Trust this folder\?'
+selected = '(?m)^\s*❯ Yes, I trust'
+next = "\u001b[B"
+accept = "\r"
+
+[resume]
+args = ["--resume", "{session_id}"]
+
+# `/clear` and `/resume` change the session: this hook tells which one is current.
+[discover]
+follow = true
+log_args = ["--settings", '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"cat >> \"{log_file}\""}]}]}}']
+pattern = '"session_id":"(?P<id>[^"]+)"[^\n]*?"source":"(?:(?P<known>resume|fork)|\w+)"'
+
+[transcript]
+glob = "~/.claude/projects/*/{session_id}.jsonl"
+
+[[transcript.rules]]
+event = "exhausted"
+when = { "/error" = "rate_limit" }
+reset = "/quotaLimits/resetsAt"
+
+[[transcript.rules]]
+event = "user"
+when = { "/type" = "user", "/isSidechain" = false }
+absent = ["/toolUseResult", "/isMeta"]
+text = "/message/content"
+
+[[transcript.rules]]
+event = "assistant"
+when = { "/type" = "assistant", "/isSidechain" = false }
+text = "/message/content"
+
+[[transcript.rules]]
+event = "turn_end"
+# Each content block has its own line: the turn ends with the text, not with the thinking before it.
+when = { "/type" = "assistant", "/isSidechain" = false, "/message/stop_reason" = "end_turn", "/message/content/0/type" = "text" }
+
+# Interrupted by the user.
+[[transcript.rules]]
+event = "turn_end"
+when = { "/type" = "user", "/isSidechain" = false, "/message/content/0/text" = "[Request interrupted by user]" }
+
+[[transcript.rules]]
+event = "turn_end"
+when = { "/type" = "user", "/isSidechain" = false, "/message/content/0/text" = "[Request interrupted by user for tool use]" }
+
+# A command handled by the CLI itself, such as /clear, gets no answer.
+[[transcript.rules]]
+event = "turn_end"
+when = { "/type" = "system", "/subtype" = "local_command" }
+
+[quota]
+command = ["claude", "-p", "/usage", "--output-format", "json", "--no-session-persistence"]
+text = "/result"
+pattern = '(?m)^Current (?P<name>[^:\n]+): (?P<used>[\d.]+)% used.*?(?:resets (?P<reset>[^\n]+))?$'
+exhausted_patterns = ["You've hit your .{0,40}limit"]
+reset_pattern = 'limit · resets (?P<reset>[^\n·]+\))'
+retry_after_secs = 1800
+
+[completion]
+command = ["claude", "-p", "{prompt}", "--model", "{model}", "--no-session-persistence", "--strict-mcp-config", "--setting-sources", "", "--tools", ""]
+model = "haiku"
+timeout_secs = 12

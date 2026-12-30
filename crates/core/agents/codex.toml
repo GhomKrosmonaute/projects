@@ -1,0 +1,65 @@
+schema = 1
+id = "codex"
+name = "Codex"
+
+[launch]
+command = ["codex"]
+skip_permissions_args = ["--dangerously-bypass-approvals-and-sandbox"]
+model_args = ["--model", "{model}"]
+prompt_args = ["{prompt}"]
+
+[trust]
+pattern = 'Trust this folder\?'
+selected = '(?m)^\s*› 1\. Trust and continue'
+next = "\u001b[B"
+accept = "\r"
+
+[resume]
+args = ["resume", "{session_id}"]
+
+[discover]
+glob = "~/.codex/sessions/*/*/*/rollout-*.jsonl"
+cwd = "/payload/cwd"
+id = "/payload/id"
+
+[transcript]
+glob = "~/.codex/sessions/*/*/*/rollout-*{session_id}.jsonl"
+
+[[transcript.rules]]
+event = "user"
+when = { "/type" = "event_msg", "/payload/type" = "item_completed", "/payload/item/type" = "UserMessage" }
+text = "/payload/item/content"
+
+[[transcript.rules]]
+event = "assistant"
+when = { "/type" = "event_msg", "/payload/type" = "item_completed", "/payload/item/type" = "AgentMessage" }
+text = "/payload/item/content"
+
+[[transcript.rules]]
+event = "turn_end"
+when = { "/type" = "event_msg", "/payload/type" = "task_complete" }
+
+[[transcript.rules]]
+event = "turn_end"
+when = { "/payload/type" = "turn_aborted" }
+
+[quota]
+command = ["codex", "app-server"]
+stdin = [
+  '{"id":0,"method":"initialize","params":{"clientInfo":{"name":"ghom-projects","version":"0.1.0"}}}',
+  '{"method":"initialized"}',
+  '{"id":1,"method":"account/rateLimits/read"}',
+]
+# app-server never exits by itself: stop at the line that answers request 1.
+until = '"id":1\b'
+windows = "/result/rateLimits/*"
+name = "/windowDurationMins"
+used_percent = "/usedPercent"
+reset = "/resetsAt"
+exhausted_patterns = ["You've hit your usage limit"]
+retry_after_secs = 1800
+
+[completion]
+command = ["codex", "exec", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only", "--model", "{model}", "{prompt}"]
+model = "gpt-6-luna"
+timeout_secs = 15

@@ -1,0 +1,219 @@
+import { Channel, invoke } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-dialog";
+
+export interface Project {
+  path: string;
+  name: string;
+  remote: string | null;
+  branch: string | null;
+}
+export interface Home {
+  opened: Project[];
+  workspace: Project[];
+  workspaces: string[];
+}
+export interface Repo {
+  full_name: string;
+  private: boolean;
+  description: string | null;
+  remote: string | null;
+}
+export type Account = { state: "logged_out" } | { state: "connected"; repos: Repo[]; own: boolean };
+export interface Worktree {
+  path: string;
+  branch: string | null;
+  head: string;
+  missing: boolean;
+}
+export interface Ref {
+  name: string;
+  kind: "branch" | "remote" | "tag";
+}
+export interface Commit {
+  hash: string;
+  parents: string[];
+  author: string;
+  time: number;
+  subject: string;
+  refs: Ref[];
+  lane: number;
+  up: number[];
+  down: number[];
+  through: number[];
+}
+export interface Change {
+  path: string;
+  old_path: string | null;
+  kind: "added" | "modified" | "deleted" | "renamed" | "conflict" | "untracked";
+}
+export interface Status {
+  upstream: string | null;
+  ahead: number;
+  behind: number;
+  changes: Change[];
+}
+export interface RepoState {
+  worktrees: Worktree[];
+  commits: Commit[];
+  status: Status | null;
+}
+export interface Removal {
+  changes: number;
+  unpushed: number;
+  ignored: string[];
+}
+export interface CommitDetail {
+  hash: string;
+  author: string;
+  email: string;
+  time: number;
+  message: string;
+  patch: string;
+}
+export interface Choice {
+  agent: string;
+  model?: string | null;
+}
+export interface Orders {
+  conversation: Choice[];
+  completion: Choice[];
+}
+export interface Settings {
+  workspaces: string[];
+  language?: string | null;
+  agents: Orders;
+  projects?: Record<string, Orders>;
+}
+export interface LaunchOption extends Choice {
+  name: string;
+}
+export interface Conversation {
+  id: string;
+  project: string;
+  worktree: string;
+  title: string;
+  agent: string;
+  ended: boolean;
+}
+export type AgentState =
+  | { state: "starting" | "working" | "idle" | "trust" | "exited" }
+  | { state: "waiting"; until: string };
+export type AgentEvent =
+  | ({ type: "state" } & AgentState)
+  | { type: "switch"; agent: string; name: string; reason: "first" | "relay" | "return" }
+  | { type: "skipped"; agent: string; why: string }
+  | { type: "title"; title: string }
+  | { type: "error"; message: string };
+export interface AgentInfo {
+  id: string;
+  name: string;
+  installed: boolean;
+  builtin: boolean;
+  custom: boolean;
+  completes: boolean;
+  completion_model: string | null;
+}
+export interface AgentList {
+  agents: AgentInfo[];
+  errors: [string, string][];
+}
+/** The parts of a definition that the form edits; the others go through unchanged. */
+export interface AgentDef {
+  id: string;
+  name: string;
+  launch: {
+    command: string[];
+    skip_permissions_args: string[];
+    model_args: string[];
+    prompt_args: string[];
+    session_args: string[];
+  };
+  resume: { args: string[] } | null;
+  quota: { command: string[] } | null;
+  completion: { command: string[]; model: string; timeout_secs: number } | null;
+}
+export interface Check {
+  what: "command" | "resume" | "history" | "quota" | "completion";
+  ok: boolean | null;
+  detail: string;
+}
+
+export interface FileEntry {
+  name: string;
+  dir: boolean;
+  ignored: boolean;
+}
+export type FileContent =
+  | { state: "same" }
+  | { state: "missing" }
+  | { state: "unsupported" }
+  | { state: "file"; text: string; version: string; private: boolean };
+export interface Found {
+  files: string[];
+  hits: { path: string; line: number; text: string }[];
+}
+
+export const api = {
+  home: () => invoke<Home>("home"),
+  github: () => invoke<Account>("github"),
+  githubLogin: () => invoke<string>("github_login"),
+  githubWait: () => invoke<void>("github_wait"),
+  githubOpen: () => invoke<void>("github_open"),
+  githubCancel: () => invoke<void>("github_cancel"),
+  githubLogout: () => invoke<void>("github_logout"),
+  tabs: () => invoke<Project[]>("tabs"),
+  openProject: (path: string) => invoke<Project>("open_project", { path }),
+  closeTab: (path: string) => invoke<void>("close_tab", { path }),
+  forget: (path: string) => invoke<void>("forget", { path }),
+  clone: (fullName: string, workspace: string) => invoke<Project>("clone_repo", { fullName, workspace }),
+  settings: () => invoke<Settings>("settings"),
+  setWorkspaces: (workspaces: string[]) => invoke<void>("set_workspaces", { workspaces }),
+  repo: (path: string, worktree: string, limit: number) => invoke<RepoState>("repo", { path, worktree, limit }),
+  addWorktree: (path: string, dest: string, branch: string, base: string) =>
+    invoke<void>("add_worktree", { path, dest, branch, base }),
+  removal: (worktree: string) => invoke<Removal>("removal", { worktree }),
+  removeWorktree: (path: string, worktree: string, force: boolean) =>
+    invoke<void>("remove_worktree", { path, worktree, force }),
+  commit: (worktree: string, message: string, paths: string[]) => invoke<void>("commit", { worktree, message, paths }),
+  checkout: (worktree: string, target: string) => invoke<void>("checkout", { worktree, target }),
+  fetch: (worktree: string) => invoke<void>("fetch", { worktree }),
+  pull: (worktree: string) => invoke<void>("pull", { worktree }),
+  push: (worktree: string) => invoke<void>("push", { worktree }),
+  diff: (worktree: string, file: string) => invoke<string>("diff", { worktree, file }),
+  commitDetail: (path: string, hash: string) => invoke<CommitDetail>("commit_detail", { path, hash }),
+  saveSettings: (settings: Settings) => invoke<void>("save_settings", { settings }),
+  launchOptions: (project: string) => invoke<LaunchOption[]>("launch_options", { project }),
+  conversations: (project: string) => invoke<Conversation[]>("conversations", { project }),
+  createConversation: (project: string, worktree: string, choice: Choice) =>
+    invoke<Conversation>("create_conversation", { project, worktree, choice }),
+  /** Raw terminal output and events arrive in order on one channel. */
+  runConversation: (id: string, rows: number, cols: number, receive: (m: ArrayBuffer | AgentEvent) => void) =>
+    invoke<void>("run_conversation", { id, rows, cols, channel: new Channel(receive) }),
+  writeAgent: (id: string, data: string) => invoke<void>("write_agent", { id, data }),
+  resizeAgent: (id: string, rows: number, cols: number) => invoke<void>("resize_agent", { id, rows, cols }),
+  closeConversation: (id: string) => invoke<void>("close_conversation", { id }),
+  trusted: (project: string) => invoke<boolean>("trusted", { project }),
+  trust: (project: string) => invoke<void>("trust_project", { project }),
+  agents: () => invoke<AgentList>("agents"),
+  agentSource: (id: string) => invoke<string>("agent_source", { id }),
+  parseAgent: (source: string) => invoke<AgentDef>("parse_agent", { source }),
+  renderAgent: (def: AgentDef) => invoke<string>("render_agent", { def }),
+  saveAgent: (source: string) => invoke<AgentDef>("save_agent", { source }),
+  deleteAgent: (id: string) => invoke<void>("delete_agent", { id }),
+  testAgent: (source: string) => invoke<Check[]>("test_agent", { source }),
+  listDirs: (worktree: string, dirs: string[]) => invoke<FileEntry[][]>("list_dirs", { worktree, dirs }),
+  readFile: (worktree: string, file: string, known: string | null) =>
+    invoke<FileContent>("read_file", { worktree, file, known }),
+  /** Null when the file on disk is not the known version: nothing was written. */
+  writeFile: (worktree: string, file: string, text: string, known: string | null) =>
+    invoke<string | null>("write_file", { worktree, file, text, known }),
+  searchFiles: (worktree: string, query: string) => invoke<Found>("search_files", { worktree, query }),
+  complete: (project: string, worktree: string, file: string, before: string, after: string) =>
+    invoke<{ name: string; text: string }>("complete", { project, worktree, file, before, after }),
+  /** `install`: false when the system's package manager owns the application. */
+  checkUpdate: () => invoke<{ version: string; install: boolean } | null>("check_update"),
+  installUpdate: () => invoke<void>("install_update"),
+  openReleases: () => invoke<void>("open_releases"),
+  cancelCompletion: () => invoke<void>("cancel_completion"),
+  pickDirectory: () => open({ directory: true }),
+};
