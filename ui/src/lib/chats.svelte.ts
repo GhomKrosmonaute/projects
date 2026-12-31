@@ -10,13 +10,17 @@ export class Chat {
   name = $state("");
   now = $state<AgentState>({ state: "starting" });
   notice = $state("");
+  /** The other computer that runs it now. */
+  remote = $state<string | null>(null);
+  takingOver = $state(false);
 
   constructor(entry: Conversation, name: string) {
     this.entry = entry;
     this.title = entry.title;
     this.agent = entry.agent;
     this.name = name;
-    if (entry.ended) this.now = { state: "exited" };
+    // One from another computer waits to be asked: both would resume it otherwise.
+    if (entry.ended || entry.elsewhere) this.now = { state: "exited" };
   }
 }
 

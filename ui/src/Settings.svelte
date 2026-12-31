@@ -16,7 +16,26 @@
   load();
   api.settings().then((s) => (settings = s), (e) => onerror(e));
 
-  const scopes = $derived([...new Set([...projects.map((p) => p.path), ...Object.keys(settings?.projects ?? {})])]);
+  let drives = $state<string[]>([]);
+  api.driveFolders().then((d) => (drives = d), (e) => onerror(e));
+  async function share(dir: string | null) {
+    try {
+      settings = await api.setShared(dir);
+      setLanguage(settings.language);
+      load();
+    } catch (e) {
+      onerror(e);
+    }
+  }
+  async function pickShared() {
+    const dir = await api.pickDirectory();
+    if (dir) share(dir);
+  }
+
+  /** By remote, so that every computer finds the order of a project. */
+  const keyOf = (p: Project) => p.remote ?? p.path;
+  const scopes = $derived([...new Set([...projects.map(keyOf), ...Object.keys(settings?.projects ?? {})])]);
+  const scopeName = (key: string) => projects.find((p) => keyOf(p) === key)?.name ?? key.split(/[\\/]/).at(-1);
   const kinds = [
     ["conversation", "forConversations"],
     ["completion", "forCompletion"],
@@ -74,13 +93,30 @@
         </select>
       </label>
 
+      <h2>{t("sharing")}</h2>
+      <p class="muted">{t("sharingHelp")}</p>
+      {#if settings.shared}
+        <p class="line">
+          <span class="cut" title={settings.shared}>{t("sharingIn", { path: settings.shared })}</span>
+          <button class="quiet" onclick={() => share(null)}>{t("sharingStop")}</button>
+        </p>
+      {:else}
+        <div class="choices">
+          {#each drives as d (d)}
+            <button class="primary" onclick={() => share(d)}>{t("sharingUse", { path: d })}</button>
+          {/each}
+          <button class="quiet" onclick={pickShared}>{t("sharingPick")}</button>
+        </div>
+        {#if !drives.length}<p class="muted">{t("sharingNoDrive")}</p>{/if}
+      {/if}
+
       <h2>{t("order")}</h2>
       <p class="muted">{t("orderHelp")}</p>
       <label class="line">
         {t("scope")}
         <select bind:value={scope}>
           <option value="">{t("everyProject")}</option>
-          {#each scopes as s}<option value={s}>{s.split(/[\\/]/).at(-1)}</option>{/each}
+          {#each scopes as s}<option value={s}>{scopeName(s)}</option>{/each}
         </select>
       </label>
       {#each kinds as [kind, label]}
@@ -148,6 +184,12 @@
     align-items: center;
     justify-content: space-between;
     gap: 16px;
+  }
+  .choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 12px;
   }
   .line select {
     width: 240px;

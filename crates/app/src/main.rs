@@ -4,6 +4,7 @@ mod agents;
 mod commands;
 mod files;
 mod github;
+mod sync;
 mod update;
 
 use ghom_core::store::Store;
@@ -23,6 +24,8 @@ fn main() {
             app.manage(files::Completing::default());
             app.manage(github::Pending::default());
             std::thread::spawn(agents::clean_handoffs);
+            let handle = app.handle().clone();
+            std::thread::spawn(move || sync::watch(handle));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -38,6 +41,10 @@ fn main() {
             commands::close_tab,
             commands::forget,
             commands::clone_repo,
+            commands::clone_shared,
+            commands::close_shared_tab,
+            commands::drive_folders,
+            commands::set_shared,
             commands::settings,
             commands::set_workspaces,
             commands::repo,
@@ -56,6 +63,8 @@ fn main() {
             agents::conversations,
             agents::create_conversation,
             agents::run_conversation,
+            agents::shared_conversation,
+            agents::take_over,
             agents::write_agent,
             agents::resize_agent,
             agents::close_conversation,

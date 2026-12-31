@@ -62,6 +62,7 @@ pub async fn complete(
     blocking(move || {
         let reg = Registry::user_dir().map_or_else(Registry::builtin, |dir| Registry::load(&dir));
         let installed = reg.installed();
+        let project = ghom_core::project::Project::read(&project);
         let mut order = Settings::load(&Settings::path()?)?.order(&project, Use::Completion, &installed);
         order.retain(|c| installed.contains(&c.agent));
         let chain: Vec<_> = order.into_iter().map(|c| (c.agent, c.model)).collect();

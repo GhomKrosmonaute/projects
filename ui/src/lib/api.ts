@@ -7,10 +7,22 @@ export interface Project {
   remote: string | null;
   branch: string | null;
 }
+/** A project of another computer, through the shared folder. */
+export interface SharedProject {
+  remote: string;
+  name: string;
+  url: string;
+  tab: number | null;
+}
 export interface Home {
   opened: Project[];
   workspace: Project[];
   workspaces: string[];
+  absent: SharedProject[];
+}
+export interface Tabs {
+  projects: Project[];
+  absent: SharedProject[];
 }
 export interface Repo {
   full_name: string;
@@ -80,6 +92,7 @@ export interface Orders {
 }
 export interface Settings {
   workspaces: string[];
+  shared?: string | null;
   language?: string | null;
   agents: Orders;
   projects?: Record<string, Orders>;
@@ -94,6 +107,17 @@ export interface Conversation {
   title: string;
   agent: string;
   ended: boolean;
+  /** The other computer it was last used on. */
+  elsewhere: string | null;
+}
+export interface Message {
+  role: "user" | "assistant";
+  agent: string;
+  text: string;
+}
+export interface Remote {
+  running_on: string | null;
+  messages: Message[];
 }
 export type AgentState =
   | { state: "starting" | "working" | "idle" | "trust" | "exited" }
@@ -103,7 +127,8 @@ export type AgentEvent =
   | { type: "switch"; agent: string; name: string; reason: "first" | "relay" | "return" }
   | { type: "skipped"; agent: string; why: string }
   | { type: "title"; title: string }
-  | { type: "error"; message: string };
+  | { type: "error"; message: string }
+  | { type: "moved"; machine: string };
 export interface AgentInfo {
   id: string;
   name: string;
@@ -161,11 +186,16 @@ export const api = {
   githubOpen: () => invoke<void>("github_open"),
   githubCancel: () => invoke<void>("github_cancel"),
   githubLogout: () => invoke<void>("github_logout"),
-  tabs: () => invoke<Project[]>("tabs"),
+  tabs: () => invoke<Tabs>("tabs"),
   openProject: (path: string) => invoke<Project>("open_project", { path }),
   closeTab: (path: string) => invoke<void>("close_tab", { path }),
   forget: (path: string) => invoke<void>("forget", { path }),
   clone: (fullName: string, workspace: string) => invoke<Project>("clone_repo", { fullName, workspace }),
+  cloneShared: (remote: string, workspace: string) => invoke<Project>("clone_shared", { remote, workspace }),
+  closeSharedTab: (remote: string) => invoke<void>("close_shared_tab", { remote }),
+  driveFolders: () => invoke<string[]>("drive_folders"),
+  /** Null stops sharing. */
+  setShared: (dir: string | null) => invoke<Settings>("set_shared", { dir }),
   settings: () => invoke<Settings>("settings"),
   setWorkspaces: (workspaces: string[]) => invoke<void>("set_workspaces", { workspaces }),
   repo: (path: string, worktree: string, limit: number) => invoke<RepoState>("repo", { path, worktree, limit }),
@@ -186,9 +216,11 @@ export const api = {
   conversations: (project: string) => invoke<Conversation[]>("conversations", { project }),
   createConversation: (project: string, worktree: string, choice: Choice) =>
     invoke<Conversation>("create_conversation", { project, worktree, choice }),
-  /** Raw terminal output and events arrive in order on one channel. */
+  /** Raw terminal output and events arrive in order on one channel. Not started when another computer runs it: its name comes back. */
   runConversation: (id: string, rows: number, cols: number, receive: (m: ArrayBuffer | AgentEvent) => void) =>
-    invoke<void>("run_conversation", { id, rows, cols, channel: new Channel(receive) }),
+    invoke<string | null>("run_conversation", { id, rows, cols, channel: new Channel(receive) }),
+  sharedConversation: (id: string) => invoke<Remote | null>("shared_conversation", { id }),
+  takeOver: (id: string) => invoke<void>("take_over", { id }),
   writeAgent: (id: string, data: string) => invoke<void>("write_agent", { id, data }),
   resizeAgent: (id: string, rows: number, cols: number) => invoke<void>("resize_agent", { id, rows, cols }),
   closeConversation: (id: string) => invoke<void>("close_conversation", { id }),

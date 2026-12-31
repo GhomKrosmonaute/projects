@@ -1,6 +1,9 @@
+use anyhow::Context;
 use ghom_core::project::{self, Project};
+use ghom_core::sync::SharedProject;
 use ghom_core::{git, github, graph, settings::Settings, store::Store};
 use crate::agents::Agents;
+use crate::sync;
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -28,6 +31,15 @@ pub struct Home {
     opened: Vec<Project>,
     workspace: Vec<Project>,
     workspaces: Vec<PathBuf>,
+    /// Opened on another computer, not on this one.
+    absent: Vec<SharedProject>,
+}
+
+/// The shared projects that this computer does not have.
+fn absent(here: &[Project]) -> Vec<SharedProject> {
+    let mut list = sync::shared().map(|s| s.projects()).unwrap_or_default();
+    list.retain(|p| !here.iter().any(|h| h.remote.as_deref() == Some(&*p.remote)));
+    list
 }
 
 #[tauri::command]
@@ -37,14 +49,45 @@ pub async fn home(app: AppHandle) -> Answer<Home> {
         let workspaces = Settings::load(&Settings::path()?)?.workspaces;
         let mut found = project::scan(&workspaces);
         found.retain(|p| !opened.contains(p));
-        Ok(Home { opened: project::read_all(&opened), workspace: project::read_all(&found), workspaces })
+        let (opened, workspace) = (project::read_all(&opened), project::read_all(&found));
+        let absent = absent(&[&opened[..], &workspace[..]].concat());
+        Ok(Home { opened, workspace, workspaces, absent })
     })
     .await
 }
 
+#[derive(Serialize)]
+pub struct Tabs {
+    projects: Vec<Project>,
+    /// Tabs of another computer whose project is not on this one.
+    absent: Vec<SharedProject>,
+}
+
+/// The tabs of this computer, then those opened on the other ones.
 #[tauri::command]
-pub async fn tabs(app: AppHandle) -> Answer<Vec<Project>> {
-    blocking(move || Ok(project::read_all(&existing(with_db(&app, Store::tabs)?)))).await
+pub async fn tabs(app: AppHandle) -> Answer<Tabs> {
+    blocking(move || {
+        let mut projects = project::read_all(&existing(with_db(&app, Store::tabs)?));
+        let mut shared = sync::shared().map(|s| s.projects()).unwrap_or_default();
+        shared.retain(|p| p.tab.is_some() && !projects.iter().any(|h| h.remote.as_deref() == Some(&*p.remote)));
+        if shared.is_empty() {
+            return Ok(Tabs { projects, absent: vec![] });
+        }
+        shared.sort_by_key(|p| p.tab);
+        let locals = sync::locals(&app);
+        let mut absent = vec![];
+        for p in shared {
+            match locals.iter().find(|l| l.remote.as_deref() == Some(&*p.remote)) {
+                Some(local) => {
+                    with_db(&app, |db| db.open_tab(&local.path))?;
+                    projects.push(local.clone());
+                }
+                None => absent.push(p),
+            }
+        }
+        Ok(Tabs { projects, absent })
+    })
+    .await
 }
 
 #[tauri::command]
@@ -55,6 +98,7 @@ pub async fn open_project(app: AppHandle, path: PathBuf) -> Answer<Project> {
 fn open(app: &AppHandle, path: PathBuf) -> anyhow::Result<Project> {
     let project = Project::locate(&path)?;
     with_db(app, |db| db.open_tab(&project.path))?;
+    sync::publish(&project, true);
     Ok(project)
 }
 
@@ -62,6 +106,7 @@ fn open(app: &AppHandle, path: PathBuf) -> anyhow::Result<Project> {
 pub async fn close_tab(app: AppHandle, path: PathBuf) -> Answer<()> {
     blocking(move || {
         app.state::<Agents>().stop_project(&path);
+        sync::set_tab(&path, false);
         with_db(&app, |db| db.close_tab(&path))
     })
     .await
@@ -71,6 +116,7 @@ pub async fn close_tab(app: AppHandle, path: PathBuf) -> Answer<()> {
 pub async fn forget(app: AppHandle, path: PathBuf) -> Answer<()> {
     blocking(move || {
         app.state::<Agents>().stop_project(&path);
+        sync::forget(&path);
         with_db(&app, |db| db.forget(&path))
     })
     .await
@@ -81,6 +127,47 @@ pub async fn clone_repo(app: AppHandle, full_name: String, workspace: PathBuf) -
     blocking(move || {
         let dest = github::clone(&full_name, &workspace)?;
         open(&app, dest)
+    })
+    .await
+}
+
+/// Clones a project of another computer.
+#[tauri::command]
+pub async fn clone_shared(app: AppHandle, remote: String, workspace: PathBuf) -> Answer<Project> {
+    blocking(move || {
+        let shared = sync::shared().context("no shared folder")?;
+        let project = shared.projects().into_iter().find(|p| p.remote == remote).context("unknown project")?;
+        let dest = ghom_core::sync::clone(&project, &workspace)?;
+        open(&app, dest)
+    })
+    .await
+}
+
+/// A tab of another computer closed here.
+#[tauri::command]
+pub async fn close_shared_tab(remote: String) -> Answer<()> {
+    blocking(move || sync::shared().map_or(Ok(()), |s| s.set_tab(&remote, false))).await
+}
+
+/// Google Drive folders found on this computer.
+#[tauri::command]
+pub async fn drive_folders() -> Answer<Vec<PathBuf>> {
+    blocking(|| Ok(ghom_core::sync::drive_folders())).await
+}
+
+/// Starts or stops sharing through this folder.
+#[tauri::command]
+pub async fn set_shared(app: AppHandle, dir: Option<PathBuf>) -> Answer<Settings> {
+    blocking(move || {
+        if let Some(dir) = &dir {
+            std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
+            let local = ghom_core::agent::Registry::local_dir().context("no config directory")?;
+            ghom_core::sync::Shared::new(dir).adopt_agents(&local)?;
+        }
+        let settings = Settings::share(&Settings::path()?, dir)?;
+        sync::publish_all(&app)?;
+        sync::pull(&app)?;
+        Ok(settings)
     })
     .await
 }
@@ -101,13 +188,13 @@ pub async fn set_workspaces(workspaces: Vec<PathBuf>) -> Answer<()> {
     .await
 }
 
-/// Everything but the workspaces, which Home manages.
+/// Everything but the workspaces, which Home manages, and the shared folder, which has its own command.
 #[tauri::command]
 pub async fn save_settings(settings: Settings) -> Answer<()> {
     blocking(move || {
         let path = Settings::path()?;
-        let workspaces = Settings::load(&path)?.workspaces;
-        Settings { workspaces, ..settings }.save(&path)
+        let Settings { workspaces, shared, .. } = Settings::load(&path)?;
+        Settings { workspaces, shared, ..settings }.save(&path)
     })
     .await
 }

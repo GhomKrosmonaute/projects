@@ -1,11 +1,11 @@
 <script lang="ts">
-  import { api, type Account, type Home, type Project, type Repo } from "./lib/api";
+  import { api, type Account, type Home, type Project, type Repo, type SharedProject } from "./lib/api";
   import { t } from "./lib/i18n.svelte";
 
   let { onopen, onerror, visible }: { onopen: (p: Project) => void; onerror: (e: unknown) => void; visible: boolean } =
     $props();
 
-  let home = $state<Home>({ opened: [], workspace: [], workspaces: [] });
+  let home = $state<Home>({ opened: [], workspace: [], workspaces: [], absent: [] });
   let account = $state<Account | null>(null);
   let query = $state("");
   let cloning = $state<string[]>([]);
@@ -55,6 +55,7 @@
   };
   const local = $derived(new Set([...home.opened, ...home.workspace].map((p) => p.remote)));
   const opened = $derived(home.opened.filter((p) => matches(p.name, p.path)));
+  const absent = $derived(home.absent.filter((p) => matches(p.name, p.remote)));
   const workspace = $derived(home.workspace.filter((p) => matches(p.name, p.path)));
   const repos = $derived(
     account?.state === "connected"
@@ -76,18 +77,21 @@
     const path = await api.pickDirectory();
     if (path && !home.workspaces.includes(path)) setWorkspaces([...home.workspaces, path]);
   }
-  async function clone(repo: Repo) {
+  async function cloneInto(name: string, run: (dir: string) => Promise<Project>) {
     const dir = home.workspaces[0];
     if (!dir) return onerror(t("cloneNeedsWorkspace"));
-    cloning.push(repo.full_name);
+    cloning.push(name);
     try {
-      onopen(await api.clone(repo.full_name, dir));
+      onopen(await run(dir));
+      refresh();
     } catch (e) {
       onerror(e);
     } finally {
-      cloning = cloning.filter((n) => n !== repo.full_name);
+      cloning = cloning.filter((n) => n !== name);
     }
   }
+  const clone = (repo: Repo) => cloneInto(repo.full_name, (dir) => api.clone(repo.full_name, dir));
+  const cloneShared = (p: SharedProject) => cloneInto(p.remote, (dir) => api.cloneShared(p.remote, dir));
   async function forget(path: string) {
     await api.forget(path).catch(onerror);
     refresh();
@@ -116,10 +120,20 @@
     <button class="primary" onclick={openFolder}>{t("openFolder")}</button>
   </header>
 
-  {#if opened.length}
+  {#if opened.length || absent.length}
     <h2>{t("opened")}</h2>
     <ul>
       {#each opened as p (p.path)}{@render row(p, true)}{/each}
+      {#each absent as p (p.remote)}
+        <li>
+          <button class="row" disabled={cloning.includes(p.remote)} onclick={() => cloneShared(p)}>
+            <span class="name cut">{p.name}</span>
+            <span class="muted cut">{p.remote}</span>
+            <span class="branch muted">{t("notCloned")}</span>
+            <span class="action">{cloning.includes(p.remote) ? t("cloning") : t("clone")}</span>
+          </button>
+        </li>
+      {/each}
     </ul>
   {/if}
 

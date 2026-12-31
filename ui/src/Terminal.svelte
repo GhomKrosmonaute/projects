@@ -2,7 +2,7 @@
   import { FitAddon } from "@xterm/addon-fit";
   import { Terminal } from "@xterm/xterm";
   import "@xterm/xterm/css/xterm.css";
-  import { api, type AgentEvent } from "./lib/api";
+  import { api, type AgentEvent, type Message } from "./lib/api";
   import { type Chat, notify } from "./lib/chats.svelte";
   import { t, time } from "./lib/i18n.svelte";
 
@@ -41,7 +41,10 @@
     if (m.type === "title") chat.title = m.title;
     else if (m.type === "error") onerror(m.message);
     else if (m.type === "skipped") chat.notice = t("skippedAgent", { name: m.agent, why: m.why });
-    else if (m.type === "switch") {
+    else if (m.type === "moved") {
+      away(m.machine);
+      chat.notice = t("movedTo", { name: m.machine });
+    } else if (m.type === "switch") {
       [chat.agent, chat.name] = [m.agent, m.name];
       if (m.reason === "first") return;
       chat.notice = t(m.reason === "relay" ? "relayed" : "returned", { name: m.name });
@@ -59,11 +62,48 @@
   function run() {
     chat.now = { state: "starting" };
     chat.notice = "";
-    api.runConversation(id, term.rows, term.cols, receive).catch((e) => {
-      chat.now = { state: "exited" };
-      onerror(e);
-    });
+    api.runConversation(id, term.rows, term.cols, receive).then(
+      (other) => {
+        chat.takingOver = false;
+        if (other) away(other);
+        else chat.remote = null;
+      },
+      (e) => {
+        chat.now = { state: "exited" };
+        onerror(e);
+      },
+    );
   }
+
+  /** Another computer runs it: what it says is shown here until it hands over. */
+  let messages = $state.raw<Message[]>([]);
+  function away(machine: string) {
+    chat.remote = machine;
+    chat.now = { state: "exited" };
+  }
+  function takeOver() {
+    chat.takingOver = true;
+    api.takeOver(id).catch(onerror);
+  }
+  $effect(() => {
+    if (!chat.remote) return;
+    const check = () =>
+      api.sharedConversation(id).then((r) => {
+        if (!r) return;
+        messages = r.messages;
+        if (r.running_on) {
+          chat.remote = r.running_on;
+          // Asked again: two computers writing at once may have lost the request.
+          if (chat.takingOver) api.takeOver(id).catch(onerror);
+        } else if (chat.takingOver) run();
+        else chat.remote = null;
+      }, onerror);
+    check();
+    const timer = setInterval(check, 5000);
+    return () => clearInterval(timer);
+  });
+  // svelte-ignore state_referenced_locally
+  if (chat.entry.elsewhere) chat.notice = t("lastUsedOn", { name: chat.entry.elsewhere });
 
   term.onData(send);
   term.onResize(({ rows, cols }) => void api.resizeAgent(id, rows, cols).catch(onerror));
@@ -96,7 +136,7 @@
       if (!node.clientWidth || !node.clientHeight) return;
       fit.fit();
       // Started at its real size, once its project is on screen.
-      if (!started && !chat.entry.ended) run();
+      if (!started && !chat.entry.ended && !chat.entry.elsewhere) run();
       started = true;
     });
     observer.observe(node);
@@ -118,13 +158,23 @@
       <button class="quiet" onclick={() => (chat.notice = "")}>{t("dismiss")}</button>
     </p>
   {/if}
-  {#if chat.now.state === "exited"}
+  {#if chat.remote}
+    <p role="status">
+      <span>{t(chat.takingOver ? "takingOver" : "runningOn", { name: chat.remote })}</span>
+      {#if !chat.takingOver}<button class="primary" onclick={takeOver}>{t("takeOver")}</button>{/if}
+    </p>
+    <ol class="remote">
+      {#each messages as m, i (i)}
+        <li class={m.role}>{#if m.role === "assistant"}<small>{m.agent}</small>{/if}{m.text}</li>
+      {/each}
+    </ol>
+  {:else if chat.now.state === "exited"}
     <p>
       <span>{t("agentEnded")}</span>
       <button class="primary" onclick={run}>{t("resume")}</button>
     </p>
   {/if}
-  <div class="term" {@attach mount}></div>
+  <div class={["term", chat.remote && "away"]} {@attach mount}></div>
 </div>
 
 <style>
@@ -145,6 +195,30 @@
     min-height: 0;
     margin: 8px 0 8px 10px;
     overflow: hidden;
+  }
+  .away {
+    display: none;
+  }
+  .remote {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    margin: 0;
+    padding: 12px;
+    list-style: none;
+    user-select: text;
+  }
+  .remote li {
+    margin-bottom: 12px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .remote .user {
+    color: var(--strong);
+  }
+  .remote small {
+    display: block;
+    color: var(--muted);
   }
   p {
     display: flex;

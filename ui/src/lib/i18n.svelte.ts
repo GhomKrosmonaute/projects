@@ -184,6 +184,21 @@ const en = {
   checkQuota: "Quota",
   checkCompletion: "Completion",
   undeclared: "not declared: this function is off",
+  sharing: "Sharing between computers",
+  sharingHelp:
+    "Choose a folder that Google Drive for desktop (or Dropbox, OneDrive…) synchronizes. Your preferences, agents, tabs and conversations follow you on your other computers, whatever their system. No account, no server: only this folder.",
+  sharingIn: "Shared through {path}",
+  sharingUse: "Use {path}",
+  sharingPick: "Choose a folder…",
+  sharingStop: "Stop sharing",
+  sharingNoDrive: "Google Drive for desktop was not found on this computer. On Linux, a folder mounted by rclone or Insync works too.",
+  runningOn: "Running on {name}: read only here.",
+  takeOver: "Continue here",
+  takingOver: "Waiting for {name} to hand over…",
+  lastUsedOn: "Last used on {name}.",
+  movedTo: "Continued on {name}.",
+  absentProject: "This project is on another computer, not on this one.",
+  notCloned: "not on this computer",
 };
 const fr: typeof en = {
   home: "Accueil",
@@ -371,6 +386,21 @@ const fr: typeof en = {
   checkQuota: "Quota",
   checkCompletion: "Complétion",
   undeclared: "aucune déclaration : cette fonction est désactivée",
+  sharing: "Partage entre ordinateurs",
+  sharingHelp:
+    "Choisissez un dossier que Google Drive pour ordinateur (ou Dropbox, OneDrive…) synchronise. Vos préférences, agents, onglets et conversations vous suivent sur vos autres ordinateurs, quel que soit leur système. Ni compte ni serveur : seulement ce dossier.",
+  sharingIn: "Partagé via {path}",
+  sharingUse: "Utiliser {path}",
+  sharingPick: "Choisir un dossier…",
+  sharingStop: "Arrêter le partage",
+  sharingNoDrive: "Google Drive pour ordinateur est introuvable sur cet ordinateur. Sous Linux, un dossier monté par rclone ou Insync convient aussi.",
+  runningOn: "En cours sur {name} : lecture seule ici.",
+  takeOver: "Continuer ici",
+  takingOver: "En attente que {name} cède la main…",
+  lastUsedOn: "Utilisée en dernier sur {name}.",
+  movedTo: "Continuée sur {name}.",
+  absentProject: "Ce projet est sur un autre ordinateur, pas sur celui-ci.",
+  notCloned: "absent de cet ordinateur",
 };
 
 let language = $state(navigator.language);

@@ -28,19 +28,22 @@ fn setup(dir: &Path) -> (PathBuf, PathBuf) {
     (repo, remote)
 }
 
+/// Glob characters that must be taken literally. Windows forbids `*` in a file name.
+const ODD: &str = if cfg!(windows) { "new [1]" } else { "new [1]*" };
+
 #[test]
 fn commit_only_the_chosen_files() {
     let dir = tempfile::tempdir().unwrap();
     let (repo, _) = setup(dir.path());
     git(&repo, &["mv", "a", "b"]).unwrap();
     git(&repo, &["rm", "-q", "gone"]).unwrap();
-    fs::write(repo.join("new [1]*"), "n\n").unwrap();
+    fs::write(repo.join(ODD), "n\n").unwrap();
     fs::write(repo.join("other"), "o\n").unwrap();
     git(&repo, &["add", "other"]).unwrap();
-    assert!(git::diff(&repo, "new [1]*").unwrap().contains("+n"));
+    assert!(git::diff(&repo, ODD).unwrap().contains("+n"));
     assert!(git::diff(&repo, "b").unwrap().contains("rename from a"));
 
-    git::commit(&repo, "-second", &["b".into(), "gone".into(), "new [1]*".into()]).unwrap();
+    git::commit(&repo, "-second", &["b".into(), "gone".into(), ODD.into()]).unwrap();
     let left = git::status(&repo).unwrap();
     assert_eq!(left.changes.iter().map(|c| (c.path.as_str(), c.kind)).collect::<Vec<_>>(), [("other", ChangeKind::Added)]);
     assert_eq!((left.ahead, left.behind), (1, 0));

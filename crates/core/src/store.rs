@@ -21,6 +21,8 @@ pub struct Entry {
     pub agent: String,
     /// The user ended it: it is not resumed by itself.
     pub ended: bool,
+    /// The other computer it was last used on, through the shared folder.
+    pub elsewhere: Option<String>,
 }
 
 impl Store {
@@ -64,6 +66,15 @@ impl Store {
                  COMMIT;",
             )?;
         }
+        if version < 2 {
+            db.execute_batch(
+                "BEGIN;
+                 ALTER TABLE conversation ADD COLUMN updated INTEGER NOT NULL DEFAULT 0;
+                 ALTER TABLE conversation ADD COLUMN elsewhere TEXT;
+                 PRAGMA user_version = 2;
+                 COMMIT;",
+            )?;
+        }
         Ok(Self(db))
     }
 
@@ -95,15 +106,15 @@ impl Store {
 
     /// In the order they were started.
     pub fn conversations(&self, project: &Path) -> Result<Vec<Entry>> {
-        let sql = "SELECT id, project, worktree, title, agent, ended FROM conversation WHERE project = ?1 ORDER BY rowid";
+        let sql = "SELECT id, project, worktree, title, agent, ended, elsewhere FROM conversation WHERE project = ?1 ORDER BY rowid";
         let mut query = self.0.prepare(sql)?;
         let rows = query.query_map([project.to_string_lossy()], entry)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     pub fn conversation(&self, id: &str) -> Result<(Entry, Saved, Vec<Message>)> {
-        let sql = "SELECT id, project, worktree, title, agent, ended, state FROM conversation WHERE id = ?1";
-        let (e, state) = self.0.query_row(sql, [id], |r| Ok((entry(r)?, r.get::<_, String>(6)?)))?;
+        let sql = "SELECT id, project, worktree, title, agent, ended, elsewhere, state FROM conversation WHERE id = ?1";
+        let (e, state) = self.0.query_row(sql, [id], |r| Ok((entry(r)?, r.get::<_, String>(7)?)))?;
         let mut query = self.0.prepare("SELECT content FROM message WHERE conversation = ?1 ORDER BY n")?;
         let rows = query.query_map([id], |r| r.get::<_, String>(0))?;
         let messages = rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect::<Result<_>>()?;
@@ -114,13 +125,47 @@ impl Store {
     pub fn save_conversation(&self, e: &Entry, state: &Saved, known: usize, new: &[Message]) -> Result<()> {
         let tx = self.0.unchecked_transaction()?;
         tx.execute(
-            "UPDATE conversation SET title = ?2, agent = ?3, ended = ?4, state = ?5 WHERE id = ?1",
-            params![e.id, e.title, e.agent, e.ended, serde_json::to_string(state)?],
+            "UPDATE conversation SET title = ?2, agent = ?3, ended = ?4, state = ?5, updated = ?6, elsewhere = NULL
+             WHERE id = ?1",
+            params![e.id, e.title, e.agent, e.ended, serde_json::to_string(state)?, chrono::Utc::now().timestamp_millis()],
         )?;
         tx.execute("DELETE FROM message WHERE conversation = ?1 AND n >= ?2", params![e.id, known as i64])?;
         for (i, m) in new.iter().enumerate() {
             let row = params![e.id, (known + i) as i64, serde_json::to_string(m)?];
             tx.execute("INSERT INTO message VALUES(?1, ?2, ?3)", row)?;
+        }
+        Ok(tx.commit()?)
+    }
+
+    /// Milliseconds of its last change; none when unknown here.
+    pub fn updated(&self, id: &str) -> Result<Option<i64>> {
+        Ok(self.0.query_row("SELECT updated FROM conversation WHERE id = ?1", [id], |r| r.get(0)).optional()?)
+    }
+
+    /// Takes the version of another computer whole, its project included.
+    pub fn import(&self, e: &Entry, state: &Saved, messages: &[Message], updated: i64) -> Result<()> {
+        let tx = self.0.unchecked_transaction()?;
+        tx.execute("INSERT OR IGNORE INTO project(path, last_opened) VALUES(?1, 0)", [e.project.to_string_lossy()])?;
+        tx.execute(
+            "INSERT INTO conversation(id, project, worktree, title, agent, ended, state, updated, elsewhere)
+             VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+             ON CONFLICT(id) DO UPDATE SET
+                 worktree = ?3, title = ?4, agent = ?5, ended = ?6, state = ?7, updated = ?8, elsewhere = ?9",
+            params![
+                e.id,
+                e.project.to_string_lossy(),
+                e.worktree.to_string_lossy(),
+                e.title,
+                e.agent,
+                e.ended,
+                serde_json::to_string(state)?,
+                updated,
+                e.elsewhere
+            ],
+        )?;
+        tx.execute("DELETE FROM message WHERE conversation = ?1", [&e.id])?;
+        for (n, m) in messages.iter().enumerate() {
+            tx.execute("INSERT INTO message VALUES(?1, ?2, ?3)", params![e.id, n as i64, serde_json::to_string(m)?])?;
         }
         Ok(tx.commit()?)
     }
@@ -174,6 +219,7 @@ fn entry(r: &rusqlite::Row) -> rusqlite::Result<Entry> {
         title: r.get(3)?,
         agent: r.get(4)?,
         ended: r.get(5)?,
+        elsewhere: r.get(6)?,
     })
 }
 
@@ -206,6 +252,7 @@ mod tests {
             title: String::new(),
             agent: "a".into(),
             ended: false,
+            elsewhere: None,
         };
         let state = Saved { slots: vec![], unfinished: true };
         store.add_conversation(&e, &state).unwrap();
@@ -218,8 +265,18 @@ mod tests {
         assert!(store.trusted(project).unwrap());
         assert_eq!(store.conversations(project).unwrap(), [e.clone()]);
         let (found, saved, messages) = store.conversation("1").unwrap();
-        assert_eq!((found, saved), (e, state));
+        assert_eq!((found, &saved), (e.clone(), &state));
         assert_eq!(messages.iter().map(|m| &*m.text).collect::<Vec<_>>(), ["one", "three"]);
+        assert!(store.updated("1").unwrap().unwrap() > 0 && store.updated("2").unwrap().is_none());
+
+        // From another computer, into a project this one had not opened yet.
+        let other = Entry { id: "2".into(), project: "/q".into(), elsewhere: Some("B".into()), ..e.clone() };
+        store.import(&other, &state, &messages[..1], 7).unwrap();
+        store.import(&other, &state, &messages, 8).unwrap();
+        let (found, _, got) = store.conversation("2").unwrap();
+        assert_eq!((found, got.len(), store.updated("2").unwrap()), (other, 2, Some(8)));
+        assert!(!store.tabs().unwrap().contains(&"/q".into()), "no tab of its own");
+        store.forget(Path::new("/q")).unwrap();
         store.forget(project).unwrap();
         assert!(store.conversation("1").is_err());
         let left: i64 = store.0.query_row("SELECT count(*) FROM message", [], |r| r.get(0)).unwrap();

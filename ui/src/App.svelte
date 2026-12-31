@@ -5,7 +5,7 @@
   import Project from "./Project.svelte";
   import Settings from "./Settings.svelte";
   import type { Question } from "./lib/actions";
-  import { api, type Project as P } from "./lib/api";
+  import { api, type Project as P, type SharedProject } from "./lib/api";
   import { chats } from "./lib/chats.svelte";
   import { docs } from "./lib/docs.svelte";
   import { setLanguage, t } from "./lib/i18n.svelte";
@@ -19,7 +19,31 @@
 
   const fail = (e: unknown) => (error = String(e));
 
-  api.tabs().then((list) => (tabs = list), fail);
+  /** Tabs of another computer whose project is not on this one. */
+  let absent = $state<SharedProject[]>([]);
+  const ABSENT = ":remote:";
+  api.tabs().then((list) => ([tabs, absent] = [list.projects, list.absent]), fail);
+
+  let cloning = $state(false);
+  async function cloneAbsent(p: SharedProject) {
+    cloning = true;
+    try {
+      const dir = (await api.settings()).workspaces[0];
+      if (!dir) return fail(t("cloneNeedsWorkspace"));
+      const project = await api.cloneShared(p.remote, dir);
+      absent = absent.filter((a) => a.remote !== p.remote);
+      show(project);
+    } catch (e) {
+      fail(e);
+    } finally {
+      cloning = false;
+    }
+  }
+  function dropAbsent(p: SharedProject) {
+    absent = absent.filter((a) => a.remote !== p.remote);
+    if (active === ABSENT + p.remote) active = null;
+    api.closeSharedTab(p.remote).catch(fail);
+  }
   api.settings().then((s) => setLanguage(s.language), fail);
 
   function show(project: P) {
@@ -83,6 +107,14 @@
         <button class="x" title={t("close")} aria-label={`${t("close")} ${p.name}`} onclick={() => close(p.path)}>×</button>
       </div>
     {/each}
+    {#each absent as p (p.remote)}
+      <div class={["tab absent", active === ABSENT + p.remote && "on"]}>
+        <button class="name cut" title={`${p.remote} (${t("notCloned")})`} onclick={() => (active = ABSENT + p.remote)}
+          >{p.name}</button
+        >
+        <button class="x" title={t("close")} aria-label={`${t("close")} ${p.name}`} onclick={() => dropAbsent(p)}>×</button>
+      </div>
+    {/each}
     <button class={["tab end", active === SETTINGS && "on"]} onclick={() => (active = SETTINGS)}>{t("settings")}</button>
   </nav>
   {#if error}
@@ -103,6 +135,16 @@
   <!-- Views stay mounted: a hidden project keeps its terminals. -->
   <main hidden={active !== null}><Home onopen={show} onerror={fail} visible={active === null} /></main>
   {#if active === SETTINGS}<main><Settings projects={tabs} onerror={fail} /></main>{/if}
+  {#each absent as p (p.remote)}
+    {#if active === ABSENT + p.remote}
+      <main class="elsewhere">
+        <h1>{p.name}</h1>
+        <p class="muted">{p.remote}</p>
+        <p>{t("absentProject")}</p>
+        <button class="primary" disabled={cloning} onclick={() => cloneAbsent(p)}>{t(cloning ? "cloning" : "clone")}</button>
+      </main>
+    {/if}
+  {/each}
   {#each tabs as p (p.path)}
     <main hidden={active !== p.path}><Project project={p} visible={active === p.path} onerror={fail} /></main>
   {/each}
@@ -179,6 +221,18 @@
   main {
     flex: 1;
     min-height: 0;
+  }
+  .absent .name {
+    font-style: italic;
+  }
+  .elsewhere {
+    padding: 48px 24px;
+    text-align: center;
+  }
+  .elsewhere h1 {
+    margin: 0 0 4px;
+    font-size: 20px;
+    color: var(--strong);
   }
   .error {
     display: flex;

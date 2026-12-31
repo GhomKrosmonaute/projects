@@ -314,7 +314,7 @@ mod tests {
         let out = "worktree /a b\0HEAD 12\0branch refs/heads/feat/x\0\0worktree /c\0HEAD 34\0detached\0prunable gone\0\0";
         let list = parse_worktrees(out);
         assert_eq!(list.len(), 2);
-        assert_eq!((list[0].path.to_str(), list[0].branch.as_deref()), (Some("/a b"), Some("feat/x")));
+        assert_eq!((list[0].path.as_path(), list[0].branch.as_deref()), (Path::new("/a b"), Some("feat/x")));
         assert!(list[1].branch.is_none() && list[1].missing);
     }
 }

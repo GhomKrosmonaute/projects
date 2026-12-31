@@ -363,7 +363,16 @@ impl Registry {
         Self::files_of(user_dir, id).into_iter().try_for_each(|p| Ok(std::fs::remove_file(p)?))
     }
 
+    /// In the shared folder once there is one, so that every computer has the same agents.
     pub fn user_dir() -> Option<PathBuf> {
+        let settings = crate::settings::Settings::path().and_then(|p| crate::settings::Settings::load(&p));
+        match settings.ok().and_then(|s| s.shared) {
+            Some(dir) => Some(crate::sync::Shared::new(dir).agents_dir()),
+            None => Self::local_dir(),
+        }
+    }
+
+    pub fn local_dir() -> Option<PathBuf> {
         Some(dirs::config_dir()?.join("ghom-projects").join("agents"))
     }
 

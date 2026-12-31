@@ -1,12 +1,14 @@
 //! Runs the conversations: one thread each, talking to the interface through one ordered channel.
 
 use crate::commands::{Answer, blocking, with_db};
+use crate::sync::{self, Link, Tick};
 use anyhow::{Context, Result};
 use ghom_core::agent::{AgentDef, Registry};
 use ghom_core::conversation::{Config, Conversation, Saved, State, Update};
 use ghom_core::quota::QuotaStatus;
 use ghom_core::relay::Reason;
 use ghom_core::session::{Output, Size};
+use ghom_core::project::Project;
 use ghom_core::settings::{Choice, Settings, Use};
 use ghom_core::store::Entry;
 use ghom_core::{completion, quota};
@@ -53,6 +55,8 @@ enum Event<'a> {
     Skipped { agent: &'a str, why: &'a str },
     Title { title: &'a str },
     Error { message: String },
+    /// Another computer continues it.
+    Moved { machine: &'a str },
 }
 
 fn send(channel: &Channel<InvokeResponseBody>, event: Event) {
@@ -96,6 +100,10 @@ impl Agents {
         }
     }
 
+    pub fn runs(&self, id: &str) -> bool {
+        self.0.lock().unwrap().contains_key(id)
+    }
+
     pub fn stop_project(&self, project: &Path) {
         self.stop(|_, r| r.project == project);
     }
@@ -127,6 +135,9 @@ fn run(app: AppHandle, mut conv: Conversation, mut entry: Entry, orders: Receive
     let mut count = entry_messages(&app, &entry.id);
     let mut last_state = None;
     let mut next_step = Instant::now();
+    let mut link = Link::of(&entry);
+    let mut changed = true;
+    let mut moved = None;
     loop {
         match orders.recv_timeout(next_step.saturating_duration_since(Instant::now())) {
             Ok(Order::Input(bytes)) => {
@@ -173,6 +184,15 @@ fn run(app: AppHandle, mut conv: Conversation, mut entry: Entry, orders: Receive
             if let Err(e) = saved {
                 send(&ui, Event::Error { message: format!("{e:#}") });
             }
+            changed = true;
+        }
+        // An unreachable drive must not stop the agent: the next tick tries again.
+        if let Some(Ok(tick)) = link.as_mut().map(|l| l.tick(&app, &entry.id, changed)) {
+            changed = false;
+            if let Tick::Leave(by) = tick {
+                moved = Some(by);
+                break;
+            }
         }
         let state = conv.state();
         if last_state != Some(state) {
@@ -182,6 +202,15 @@ fn run(app: AppHandle, mut conv: Conversation, mut entry: Entry, orders: Receive
         if conv.closed() {
             break;
         }
+    }
+    drop(conv);
+    if let Some(l) = link
+        && let Err(e) = l.release(&app, &entry.id) {
+            send(&ui, Event::Error { message: format!("{e:#}") });
+        }
+    if let Some(by) = moved {
+        app.state::<Agents>().0.lock().unwrap().remove(&entry.id);
+        send(&ui, Event::Moved { machine: &by.name });
     }
 }
 
@@ -205,7 +234,7 @@ pub struct LaunchOption {
 /// Agents that can be launched in a project, preferred first.
 fn options(reg: &Registry, project: &Path) -> Result<Vec<Choice>> {
     let installed = reg.installed();
-    let mut list = Settings::load(&Settings::path()?)?.order(project, Use::Conversation, &installed);
+    let mut list = Settings::load(&Settings::path()?)?.order(&Project::read(project), Use::Conversation, &installed);
     list.retain(|c| installed.contains(&c.agent));
     Ok(list)
 }
@@ -249,6 +278,7 @@ pub async fn create_conversation(app: AppHandle, project: PathBuf, worktree: Pat
             title: String::new(),
             agent: chain[0].agent.clone(),
             ended: false,
+            elsewhere: None,
         };
         let saved = Saved::new(chain.into_iter().map(|c| (c.agent, c.model)));
         with_db(&app, |db| db.add_conversation(&entry, &saved))?;
@@ -257,6 +287,7 @@ pub async fn create_conversation(app: AppHandle, project: PathBuf, worktree: Pat
     .await
 }
 
+/// Returns the other computer that runs it now: it is not started here then.
 #[tauri::command]
 pub async fn run_conversation(
     app: AppHandle,
@@ -264,11 +295,14 @@ pub async fn run_conversation(
     rows: u16,
     cols: u16,
     channel: Channel<InvokeResponseBody>,
-) -> Answer<()> {
+) -> Answer<Option<String>> {
     blocking(move || {
         let agents = app.state::<Agents>();
         // The page was reloaded: the old terminal is lost, the session is not.
         agents.stop(|i, _| i == id);
+        if let Some(machine) = sync::claim(&app, &id)? {
+            return Ok(Some(machine));
+        }
         let (entry, saved, messages) = with_db(&app, |db| db.conversation(&id))?;
         anyhow::ensure!(entry.worktree.is_dir(), "missing folder: {}", entry.worktree.display());
         let cfg = Config {
@@ -293,7 +327,23 @@ pub async fn run_conversation(
         let app2 = app.clone();
         let thread = std::thread::spawn(move || run(app2, conv, entry, inbox, channel));
         agents.0.lock().unwrap().insert(id, Running { orders, thread, project, worktree });
-        Ok(())
+        Ok(None)
+    })
+    .await
+}
+
+/// What the shared folder knows of a conversation; none without one.
+#[tauri::command]
+pub async fn shared_conversation(id: String) -> Answer<Option<sync::Remote>> {
+    blocking(move || sync::remote_state(&id)).await
+}
+
+/// Asks the computer that runs it to let this one continue.
+#[tauri::command]
+pub async fn take_over(id: String) -> Answer<()> {
+    blocking(move || match sync::shared() {
+        Some(s) => s.take_over(&id, ghom_core::sync::Machine::this()),
+        None => Ok(()),
     })
     .await
 }
@@ -313,6 +363,7 @@ pub fn resize_agent(agents: tauri::State<Agents>, id: String, rows: u16, cols: u
 pub async fn close_conversation(app: AppHandle, id: String) -> Answer<()> {
     blocking(move || {
         app.state::<Agents>().stop(|i, _| i == id);
+        sync::delete(&id);
         with_db(&app, |db| db.delete_conversation(&id))
     })
     .await

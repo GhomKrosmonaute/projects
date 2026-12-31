@@ -8,6 +8,7 @@
   import NewWorktree from "./NewWorktree.svelte";
   import RemoveWorktree from "./RemoveWorktree.svelte";
   import Terminal from "./Terminal.svelte";
+  import { listen } from "@tauri-apps/api/event";
   import { onDestroy } from "svelte";
   import type { Action, Question } from "./lib/actions";
   import {
@@ -76,7 +77,20 @@
       for (const e of entries) chats.add(new Chat(e, nameOf(e.agent)));
     }, onerror);
   });
+  // What the other computers changed, through the shared folder.
+  const stopListening = listen("shared", () => {
+    if (!loaded) return;
+    api.conversations(project.path).then((entries) => {
+      for (const e of entries) {
+        const known = list.find((c) => c.entry.id === e.id);
+        if (!known) chats.add(new Chat(e, nameOf(e.agent)));
+        else if (known.now.state === "exited") [known.entry, known.title] = [e, e.title];
+      }
+      chats.remove((c) => c.entry.project === project.path && c.now.state === "exited" && !entries.some((e) => e.id === c.entry.id));
+    }, onerror);
+  });
   onDestroy(() => {
+    stopListening.then((stop) => stop());
     chats.remove((c) => c.entry.project === project.path);
     docs.remove((d) => d.project === project.path);
   });
