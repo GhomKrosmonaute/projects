@@ -178,6 +178,19 @@
             <span class="who">{a.name}</span>
             {#if !a.installed}<small class="muted">{t("notInstalled")}</small>{/if}
             {#if a.builtin && a.custom}<small class="muted">{t("customized")}</small>{/if}
+            {#if a.mouse}
+              <label title={t("mouseHelp")}>
+                <input
+                  type="checkbox"
+                  checked={!settings?.mouse_off?.includes(a.id)}
+                  onchange={(e) => {
+                    const on = e.currentTarget.checked;
+                    save((s) => (s.mouse_off = [...(s.mouse_off ?? []).filter((id) => id !== a.id), ...(on ? [] : [a.id])]));
+                  }}
+                />
+                {t("mouse")}
+              </label>
+            {/if}
             <button class="quiet" aria-label={`${t("editAgent")} ${a.name}`} onclick={() => (editing = a.id)}
               >{t("editAgent")}</button
             >

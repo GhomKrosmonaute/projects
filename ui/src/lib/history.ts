@@ -79,12 +79,16 @@ export function refActions(x: Context, r: Ref, c: Commit): Action[] {
       { label: t("deleteTag"), danger: true, run: () => confirm(x, t("deleteTag"), t("deleteTagText", values), t("deleteTag"), { op: "delete_tag", name: r.name }) },
     ];
   const list: Action[] = [];
-  const holder = r.kind === "branch" ? x.repo.worktrees.find((w) => w.branch === r.name) : undefined;
+  // Checking out a remote branch gives its local one, when there is one.
+  const local = r.kind === "branch" ? r.name : r.name.slice(r.name.indexOf("/") + 1);
+  const holder = x.repo.worktrees.find((w) => w.branch === local);
+  const exists = holder || x.repo.commits.some((o) => o.refs.some((b) => b.kind === "branch" && b.name === local));
+  const target = exists ? local : r.name;
   const here = holder?.path === x.worktree;
   // Git refuses the same branch in two worktrees.
-  if (holder && !here) list.push({ label: `${t("goTo")} ${r.name}`, main: true, run: () => x.select(holder.path) });
-  else if (!here) list.push({ label: `${t("checkout")} ${r.name}`, main: true, run: () => x.checkout(r.name) });
-  if (!here) {
+  if (holder && !here) list.push({ label: `${t("goTo")} ${local}`, main: true, run: () => x.select(holder.path) });
+  else if (!here) list.push({ label: `${t("checkout")} ${target}`, main: true, run: () => x.checkout(target) });
+  if (!here || r.kind === "remote") {
     list.push({ label: t("mergeInto", values), run: () => x.run({ op: "merge", target: r.name }) });
     list.push({
       label: t("rebaseOnto", values),
@@ -129,9 +133,11 @@ export function commitActions(x: Context, c: Commit): Action[] {
   // The gestures of each name fit in a list of their own; the most common one comes first.
   for (const r of c.refs) {
     const first = refActions(x, r, c).find((a) => a.main);
-    if (first) list.push(first);
+    // A branch and its remote one lead to the same place.
+    if (first && !list.some((a) => a.label === first.label)) list.push(first);
   }
-  list.push({ label: t("checkoutCommit"), run: () => x.checkout(c.hash) });
+  const head = x.repo.worktrees.find((w) => w.path === x.worktree)?.head;
+  if (c.hash !== head) list.push({ label: t("checkoutCommit"), run: () => x.checkout(c.hash) });
   for (const r of c.refs) list.push({ label: r.name, items: refActions(x, r, c) });
   list.push(copy);
   list.push({
@@ -159,7 +165,7 @@ export function commitActions(x: Context, c: Commit): Action[] {
     });
     list.push({ label: t("drop"), danger: true, run: () => drop(x, [c]) });
   } else list.push({ label: t("cherryPick", { branch }), apart: true, run: () => x.run({ op: "cherry_pick", commits: [c.hash] }) });
-  if (c.hash !== x.repo.worktrees.find((w) => w.path === x.worktree)?.head)
+  if (c.hash !== head)
     list.push({
       label: t("resetTo", { branch }),
       danger: true,

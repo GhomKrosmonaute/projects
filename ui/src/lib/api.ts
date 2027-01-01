@@ -114,6 +114,7 @@ export interface Settings {
   workspaces: string[];
   shared?: string | null;
   language?: string | null;
+  mouse_off?: string[];
   agents: Orders;
   projects?: Record<string, Orders>;
 }
@@ -158,6 +159,7 @@ export interface AgentInfo {
   builtin: boolean;
   custom: boolean;
   completes: boolean;
+  mouse: boolean;
   low: string | null;
   medium: string | null;
   high: string | null;

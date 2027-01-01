@@ -83,6 +83,7 @@ skip_permissions_args = ["--dangerously-skip-permissions"]  # obligatoire
 prompt_args = ["{prompt}"]
 model_args = ["--model", "{model}"]
 session_args = ["--session-id", "{session_id}"]   # si l'agent accepte un ID imposé
+mouse_env = { MON_AGENT_MOUSE = "1" }             # active la souris ; décochable dans les paramètres
 
 [trust]                         # menu « faire confiance à ce dossier »
 pattern = 'Trust this folder\?'

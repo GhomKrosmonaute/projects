@@ -33,6 +33,9 @@ pub struct Settings {
     /// "fr" or "en"; the system language when missing.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
+    /// Agents whose terminal leaves the mouse alone.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub mouse_off: Vec<String>,
     pub agents: Orders,
     /// By remote (`host/owner/repo`), or by path for a project without one. An empty list falls back on `agents`.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -56,7 +59,7 @@ impl Settings {
         let mut local: Self = read(path)?.unwrap_or_default();
         if let Some(shared) = local.shared.as_deref().map(Shared::new)
             && let Some(s) = read::<Self>(&shared.settings_file())? {
-                (local.language, local.agents, local.projects) = (s.language, s.agents, s.projects);
+                (local.language, local.mouse_off, local.agents, local.projects) = (s.language, s.mouse_off, s.agents, s.projects);
             }
         Ok(local)
     }
@@ -79,7 +82,7 @@ impl Settings {
         s.shared = dir;
         if let Some(dir) = &s.shared
             && let Some(t) = read::<Self>(&Shared::new(dir).settings_file())? {
-                (s.language, s.agents, s.projects) = (t.language, t.agents, t.projects);
+                (s.language, s.mouse_off, s.agents, s.projects) = (t.language, t.mouse_off, t.agents, t.projects);
             }
         s.save(path)?;
         Ok(s)

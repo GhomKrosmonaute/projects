@@ -119,6 +119,18 @@
   // svelte-ignore state_referenced_locally
   if (chat.entry.elsewhere) chat.notice = t("lastUsedOn", { name: chat.entry.elsewhere });
 
+  // An agent that handles the mouse copies what is selected through the terminal (OSC 52).
+  term.parser.registerOscHandler(52, (data) => {
+    const text = data.slice(data.indexOf(";") + 1);
+    if (text === "?") return true;
+    try {
+      const bytes = Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+      navigator.clipboard.writeText(new TextDecoder().decode(bytes)).catch(onerror);
+    } catch (e) {
+      onerror(e);
+    }
+    return true;
+  });
   term.onData(send);
   term.onResize(({ rows, cols }) => void api.resizeAgent(id, rows, cols).catch(onerror));
   term.attachCustomKeyEventHandler((e) => {

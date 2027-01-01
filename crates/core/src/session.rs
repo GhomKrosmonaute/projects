@@ -43,6 +43,9 @@ impl Session {
         for key in &def.launch.unset_env {
             cmd.env_remove(key);
         }
+        for (key, value) in &def.launch.mouse_env {
+            cmd.env(key, value);
+        }
         let pair = native_pty_system().openpty(size.into())?;
         let mut child = pair.slave.spawn_command(cmd)?;
         drop(pair.slave);

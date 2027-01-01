@@ -325,11 +325,17 @@ pub async fn run_conversation(
             headless: false,
             trusted: with_db(&app, |db| db.trusted(&entry.project))?,
         };
+        let mut reg = registry();
+        for id in Settings::load(&Settings::path()?)?.mouse_off {
+            if let Some(def) = reg.agents.get_mut(&id) {
+                def.launch.mouse_env.clear();
+            }
+        }
         let ui = channel.clone();
         let out: Output = Arc::new(move |bytes| {
             let _ = ui.send(InvokeResponseBody::Raw(bytes.to_vec()));
         });
-        let mut conv = Conversation::restore(registry(), cfg, saved, messages, out)?;
+        let mut conv = Conversation::restore(reg, cfg, saved, messages, out)?;
         let ui = channel.clone();
         conv.on_start(Box::new(move |def, reason| {
             send(&ui, Event::Switch { agent: &def.id, name: &def.name, reason });
@@ -422,6 +428,8 @@ pub struct AgentInfo {
     custom: bool,
     /// It can answer a single question: completion, commit messages.
     completes: bool,
+    /// Its terminal can react to the mouse.
+    mouse: bool,
     low: Option<String>,
     medium: Option<String>,
     high: Option<String>,
@@ -446,6 +454,7 @@ pub async fn agents() -> Answer<AgentList> {
             custom: Registry::user_dir().is_some_and(|dir| Registry::is_custom(&dir, &d.id)),
             builtin: Registry::is_builtin(&d.id),
             completes: d.headless.is_some(),
+            mouse: !d.launch.mouse_env.is_empty(),
             low: d.models.low.clone(),
             medium: d.models.medium.clone(),
             high: d.models.high.clone(),

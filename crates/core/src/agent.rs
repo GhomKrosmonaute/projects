@@ -55,6 +55,9 @@ pub struct Launch {
     pub session_args: Vec<String>,
     #[serde(default)]
     pub unset_env: Vec<String>,
+    /// Makes the agent react to the mouse in its terminal. The user can turn it off.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub mouse_env: BTreeMap<String, String>,
 }
 
 /// "Do you trust this folder?" menu, which agents show even when permissions are skipped.
