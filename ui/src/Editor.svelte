@@ -1,6 +1,6 @@
 <script lang="ts">
   import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
-  import { bracketMatching, indentOnInput, indentUnit, LanguageDescription, syntaxHighlighting } from "@codemirror/language";
+  import { bracketMatching, defaultHighlightStyle, indentOnInput, indentUnit, LanguageDescription, syntaxHighlighting } from "@codemirror/language";
   import { languages } from "@codemirror/language-data";
   import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
   import { Compartment, EditorState, Prec, type Text } from "@codemirror/state";
@@ -19,6 +19,7 @@
   import { docs, type Doc } from "./lib/docs.svelte";
   import { ghostKeys, ghostText, suggest } from "./lib/ghost";
   import { t } from "./lib/i18n.svelte";
+  import { theme } from "./lib/theme.svelte";
 
   let { doc, shown, tick, onerror }: { doc: Doc; shown: boolean; tick: number; onerror: (e: unknown) => void } = $props();
 
@@ -43,21 +44,21 @@
   let waiting = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  const theme = EditorView.theme(
+  const look = EditorView.theme(
     {
-      "&": { height: "100%", backgroundColor: "var(--main)", color: "var(--text)", fontSize: "13px" },
+      "&": { height: "100%", backgroundColor: "transparent", color: "var(--text)", fontSize: "var(--code)" },
       "&.cm-focused": { outline: "none" },
       ".cm-scroller": { fontFamily: "var(--mono)", lineHeight: "1.5" },
       ".cm-content": { caretColor: "var(--strong)" },
       ".cm-cursor": { borderLeftColor: "var(--strong)" },
-      ".cm-gutters": { backgroundColor: "var(--main)", color: "var(--muted)", border: "0" },
-      ".cm-activeLine, .cm-activeLineGutter": { backgroundColor: "#ffffff0a" },
+      ".cm-gutters": { backgroundColor: "transparent", color: "var(--muted)", border: "0" },
+      ".cm-activeLine, .cm-activeLineGutter": { backgroundColor: "color-mix(in srgb, var(--strong) 4%, transparent)" },
       "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground": {
-        backgroundColor: "#5865f266",
+        backgroundColor: "color-mix(in srgb, var(--accent) 40%, transparent)",
       },
-      ".cm-selectionMatch": { backgroundColor: "#5865f233" },
+      ".cm-selectionMatch": { backgroundColor: "color-mix(in srgb, var(--accent) 20%, transparent)" },
       ".cm-ghost": { color: "var(--muted)", whiteSpace: "pre-wrap", fontStyle: "italic" },
-      ".cm-ghost mark": { color: "var(--strong)", backgroundColor: "#5865f240", borderRadius: "3px" },
+      ".cm-ghost mark": { color: "var(--strong)", backgroundColor: "color-mix(in srgb, var(--accent) 25%, transparent)", borderRadius: "3px" },
       ".cm-panels": { backgroundColor: "var(--side)", color: "var(--text)", borderColor: "var(--rail)" },
       ".cm-panel.cm-search": { padding: "8px 32px 8px 10px" },
       ".cm-panel.cm-search input[type=checkbox]": { verticalAlign: "middle" },
@@ -66,8 +67,19 @@
       ".cm-searchMatch": { backgroundColor: "#f0b13266" },
       ".cm-searchMatch-selected": { backgroundColor: "#f0b132aa" },
     },
-    { dark: true },
   );
+  // Also tells CodeMirror which of its own colors to use.
+  const shades = () => [EditorView.darkTheme.of(!theme.light), syntaxHighlighting(theme.light ? defaultHighlightStyle : oneDarkHighlightStyle)];
+  const shading = new Compartment();
+  $effect(() => {
+    const effects = shading.reconfigure(shades());
+    view?.dispatch({ effects });
+  });
+  // The size of a character changed: lines are measured again.
+  $effect(() => {
+    void [theme.css["--code"], theme.css["--mono"]];
+    view?.requestMeasure();
+  });
   const phrases = () =>
     EditorState.phrases.of({
       Find: t("find"),
@@ -104,7 +116,7 @@
         highlightActiveLineGutter(),
         highlightSelectionMatches(),
         search({ top: true }),
-        syntaxHighlighting(oneDarkHighlightStyle),
+        shading.of(shades()),
         indentUnit.of(/^\t/m.test(text) ? "\t" : (/^ {2,8}(?=\S)/m.exec(text)?.[0] ?? "    ")),
         EditorView.contentAttributes.of({ "aria-label": doc.path }),
         ghostText,
@@ -119,7 +131,7 @@
           ...defaultKeymap,
           indentWithTab,
         ]),
-        theme,
+        look,
         phrases(),
         language.of([]),
         EditorView.updateListener.of(changed),

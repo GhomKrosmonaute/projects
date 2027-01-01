@@ -11,6 +11,7 @@ pub enum RefKind {
     Branch,
     Remote,
     Tag,
+    Stash,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -21,6 +22,7 @@ pub struct Ref {
 
 #[derive(Debug, Default, Serialize)]
 pub struct Commit {
+    /// Empty for the changes that are not committed yet.
     pub hash: String,
     pub parents: Vec<String>,
     pub author: String,
@@ -36,16 +38,33 @@ pub struct Commit {
     pub through: Vec<usize>,
 }
 
-/// The most recent commits of every branch, tag, remote and worktree.
-pub fn graph(repo: &Path, limit: usize) -> Result<Vec<Commit>> {
+/// The most recent commits of every branch, tag, remote, worktree and stash.
+/// With `pending`, a commit that does not exist yet comes first, on top of that one: the changes in progress.
+pub fn graph(repo: &Path, limit: usize, pending: Option<&str>) -> Result<Vec<Commit>> {
+    let real = |h: &str| h.contains(|c| c != '0');
     let heads: Vec<String> = worktrees(repo)?.into_iter().map(|w| w.head).collect();
+    let stashes = git(repo, &["stash", "list", "--format=%H %P"])?;
+    let stashes: Vec<Vec<&str>> = stashes.lines().map(|l| l.split(' ').collect()).collect();
     let limit = format!("--max-count={limit}");
     let mut args = vec!["log", "-z", "--date-order", "--decorate=full", "--no-show-signature", "--no-color", &limit];
     args.extend(["--format=%H%x1f%P%x1f%an%x1f%at%x1f%D%x1f%s", "--branches", "--tags", "--remotes"]);
     // Before the first commit, the head is all zeros.
-    args.extend(heads.iter().filter(|h| h.contains(|c| c != '0')).map(String::as_str));
+    args.extend(heads.iter().map(String::as_str).filter(|h| real(h)));
+    args.extend(stashes.iter().map(|s| s[0]));
     args.push("--");
     let mut commits: Vec<Commit> = git(repo, &args)?.split('\0').filter_map(parse).collect();
+    // A stash keeps the index and the new files in extra parents, which mean nothing to a reader.
+    commits.retain(|c| !stashes.iter().any(|s| s.iter().skip(2).any(|h| *h == c.hash)));
+    for (i, stash) in stashes.iter().enumerate() {
+        if let Some(c) = commits.iter_mut().find(|c| c.hash == stash[0]) {
+            c.parents.truncate(1);
+            c.refs.push(Ref { name: format!("stash@{{{i}}}"), kind: RefKind::Stash });
+        }
+    }
+    if let Some(head) = pending {
+        let parents = if real(head) { vec![head.to_owned()] } else { vec![] };
+        commits.insert(0, Commit { parents, ..Commit::default() });
+    }
     layout(&mut commits);
     Ok(commits)
 }

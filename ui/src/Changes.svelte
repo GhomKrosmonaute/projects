@@ -209,7 +209,7 @@
   }
   .added,
   .untracked {
-    color: #6fe0a3;
+    color: var(--good);
   }
   .deleted,
   .conflict {

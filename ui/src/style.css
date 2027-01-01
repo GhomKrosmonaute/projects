@@ -11,13 +11,34 @@
   --accent-hover: #6a76f6;
   --danger: #ff8a8e;
   --sun: #ffc53d;
-  /* Text on a bright color. */
+  /* The values above are those of the first theme, until lib/theme.svelte.ts sets them all.
+     The same colors, letting the wallpaper show through: for the large surfaces only. */
+  --rail-bg: var(--rail);
+  --side-bg: var(--side);
+  --main-bg: var(--main);
+  --on-accent: #fff;
+  --on-sun: #1c1d42;
+  /* Text on the colors of projects and agents. */
   --ink: #1c1d42;
-  --mono: "JetBrains Mono", "Cascadia Mono", "DejaVu Sans Mono", Menlo, Consolas, monospace;
+  --faint: color-mix(in srgb, var(--strong) 7%, transparent);
+  --shade: 0 8px 28px #0006;
+  /* vite.config.ts multiplies every spacing and radius by these two. */
+  --space: 1;
+  --round: 1;
+  --code: 13px;
   color-scheme: dark;
-  font: 14px/1.4 "Rubik Variable", "Noto Sans", "Segoe UI", system-ui, sans-serif;
+  font: 14px/1.4 var(--sans, "Rubik Variable", system-ui, sans-serif);
   color: var(--text);
   background: var(--main);
+}
+/* The blur fades near its edges: they stay outside. */
+body::before {
+  content: "";
+  position: fixed;
+  z-index: -1;
+  inset: calc(-2 * var(--blur, 0px));
+  background: var(--wallpaper, none) center / cover;
+  filter: blur(var(--blur, 0px));
 }
 * {
   box-sizing: border-box;
@@ -63,7 +84,7 @@ button:disabled {
 }
 .primary {
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
 }
 .primary:disabled {
   background: var(--line);
@@ -112,6 +133,7 @@ select {
   border: 0;
   border-radius: 8px;
   background: var(--rail);
+  box-shadow: inset 0 0 0 1px var(--edge, transparent);
   padding: 6px 12px;
 }
 /* The native arrow brings a native look with it. */
@@ -134,7 +156,7 @@ input[type="checkbox"] {
   background: #a82a30;
 }
 .quiet {
-  background: #ffffff12;
+  background: var(--faint);
   color: var(--text);
 }
 /* Bare: only an icon, its background comes with the pointer. */
@@ -147,11 +169,11 @@ input[type="checkbox"] {
   color: var(--muted);
 }
 .icon:hover:not(:disabled) {
-  background: #ffffff1f;
+  background: color-mix(in srgb, var(--strong) 12%, transparent);
   color: var(--strong);
 }
 .quiet:hover:not(:disabled) {
-  background: #ffffff24;
+  background: color-mix(in srgb, var(--strong) 14%, transparent);
   color: var(--strong);
 }
 dialog {
@@ -161,7 +183,7 @@ dialog {
   border-radius: 16px;
   background: var(--main);
   color: var(--text);
-  box-shadow: 0 8px 32px #0008;
+  box-shadow: var(--shade);
 }
 dialog::backdrop {
   background: #0d0e20b8;

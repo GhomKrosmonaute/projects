@@ -18,7 +18,7 @@ fn setup(dir: &Path) -> (PathBuf, PathBuf) {
     git(dir, &["init", "-q", "-b", "main", "repo"]).unwrap();
     identity(&repo);
     git(&repo, &["remote", "add", "origin", remote.to_str().unwrap()]).unwrap();
-    assert!(graph(&repo, 10).unwrap().is_empty());
+    assert!(graph(&repo, 10, None).unwrap().is_empty());
     fs::write(repo.join("a"), "one\ntwo\nthree\n").unwrap();
     fs::write(repo.join("gone"), "x\n").unwrap();
     git(&repo, &["add", "a"]).unwrap();
@@ -70,7 +70,7 @@ fn worktree_life() {
     let risk = git::removal(&path).unwrap();
     assert_eq!((risk.changes, risk.unpushed, risk.ignored), (1, 1, vec![".env".to_owned()]));
 
-    let commits = graph(&repo, 10).unwrap();
+    let commits = graph(&repo, 10, None).unwrap();
     assert_eq!(commits.len(), 2);
     assert_eq!(commits[0].refs[0].name, "feat/x");
 

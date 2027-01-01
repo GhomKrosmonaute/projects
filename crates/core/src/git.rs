@@ -10,18 +10,30 @@ pub fn git(cwd: &Path, args: &[&str]) -> Result<String> {
 
 /// `git diff --no-index` exits with 1 when it finds differences, hence the accepted codes.
 pub(crate) fn git_ok(cwd: &Path, args: &[&str], codes: &[i32]) -> Result<String> {
+    output(command(cwd, args), codes)
+}
+
+pub(crate) fn command(cwd: &Path, args: &[&str]) -> Command {
     let mut cmd = Command::new("git");
     cmd.arg("-C").arg(cwd).args(args).env("GIT_TERMINAL_PROMPT", "0").stdin(Stdio::null());
     // The interface polls: reading must not take a lock an agent's own git command would trip over.
     cmd.env("GIT_OPTIONAL_LOCKS", "0");
+    // Nobody would see an editor either: git keeps the message it prepared.
+    cmd.env("GIT_EDITOR", "true");
     if matches!(args.first(), Some(&("clone" | "fetch" | "pull" | "push"))) {
         crate::github::lend_token(&mut cmd);
     }
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000); // no console window
+    cmd
+}
+
+pub(crate) fn output(mut cmd: Command, codes: &[i32]) -> Result<String> {
     let out = cmd.output().context("cannot run git")?;
     if !out.status.code().is_some_and(|c| codes.contains(&c)) {
-        bail!("{}", String::from_utf8_lossy(&out.stderr).trim());
+        // Conflicts are announced on the standard output.
+        let text = if out.stderr.trim_ascii().is_empty() { &out.stdout } else { &out.stderr };
+        bail!("{}", String::from_utf8_lossy(text).trim());
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
@@ -213,9 +225,7 @@ pub fn push(worktree: &Path) -> Result<()> {
     if status(worktree)?.upstream.is_some() {
         return git(worktree, &["push", "--quiet"]).map(drop);
     }
-    let remotes = git(worktree, &["remote"])?;
-    let remote = remotes.lines().find(|r| *r == "origin").or(remotes.lines().next()).context("no remote")?;
-    git(worktree, &["push", "--quiet", "-u", remote, "HEAD"]).map(drop)
+    git(worktree, &["push", "--quiet", "-u", &crate::history::remote(worktree)?, "HEAD"]).map(drop)
 }
 
 /// `target` is a local branch, a remote one or a commit. A remote branch gets its local counterpart.
@@ -235,7 +245,7 @@ pub fn checkout(worktree: &Path, target: &str) -> Result<()> {
     git(worktree, &args).map(drop)
 }
 
-const DIFF: [&str; 5] = ["--no-color", "--no-ext-diff", "--find-renames", "--src-prefix=a/", "--dst-prefix=b/"];
+pub(crate) const DIFF: [&str; 5] = ["--no-color", "--no-ext-diff", "--find-renames", "--src-prefix=a/", "--dst-prefix=b/"];
 
 /// Changes of one file since the last commit, staged or not.
 pub fn diff(worktree: &Path, change_path: &str) -> Result<String> {
@@ -256,7 +266,7 @@ pub fn diff(worktree: &Path, change_path: &str) -> Result<String> {
 }
 
 /// Generated files can weigh hundreds of megabytes: the interface only needs the start.
-fn clip(mut text: String) -> String {
+pub(crate) fn clip(mut text: String) -> String {
     text.truncate(text.floor_char_boundary(2_000_000));
     text
 }

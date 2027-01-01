@@ -1,7 +1,7 @@
 use anyhow::Context;
 use ghom_core::project::{self, Project};
 use ghom_core::sync::SharedProject;
-use ghom_core::{git, github, graph, settings::Settings, store::Store};
+use ghom_core::{git, github, graph, history, settings::Settings, store::Store, theme};
 use crate::agents::Agents;
 use crate::sync;
 use serde::Serialize;
@@ -164,7 +164,11 @@ pub async fn set_shared(app: AppHandle, dir: Option<PathBuf>) -> Answer<Settings
             let local = ghom_core::agent::Registry::local_dir().context("no config directory")?;
             ghom_core::sync::Shared::new(dir).adopt_agents(&local)?;
         }
-        let settings = Settings::share(&Settings::path()?, dir)?;
+        let path = Settings::path()?;
+        let before = theme::dir(&path)?;
+        let settings = Settings::share(&path, dir)?;
+        // A drive that is not there any more must not prevent from leaving it.
+        let _ = theme::follow(&before, &theme::dir(&path)?, settings.shared.is_some());
         sync::publish_all(&app)?;
         sync::pull(&app)?;
         Ok(settings)
@@ -199,20 +203,73 @@ pub async fn save_settings(settings: Settings) -> Answer<()> {
     .await
 }
 
+#[tauri::command]
+pub async fn theme() -> Answer<theme::Theme> {
+    blocking(|| theme::load(&theme::dir(&Settings::path()?)?)).await
+}
+
+#[tauri::command]
+pub async fn save_theme(theme: theme::Theme) -> Answer<()> {
+    blocking(move || theme::save(&theme::dir(&Settings::path()?)?, &theme)).await
+}
+
+/// Copies the image next to the theme and gives its name there.
+#[tauri::command]
+pub async fn add_wallpaper(source: PathBuf) -> Answer<String> {
+    blocking(move || theme::add_wallpaper(&theme::dir(&Settings::path()?)?, &source)).await
+}
+
+#[tauri::command]
+pub async fn wallpaper(file: String) -> Answer<tauri::ipc::Response> {
+    blocking(move || Ok(tauri::ipc::Response::new(theme::wallpaper(&theme::dir(&Settings::path()?)?, &file)?))).await
+}
+
+#[derive(Serialize)]
+pub struct Font {
+    name: String,
+    mono: bool,
+}
+
+/// The fonts installed on this computer.
+#[tauri::command]
+pub async fn fonts() -> Answer<Vec<Font>> {
+    blocking(|| {
+        let mut db = fontdb::Database::new();
+        db.load_system_fonts();
+        let mut all = std::collections::BTreeMap::new();
+        for face in db.faces() {
+            // The first name is the English one. macOS hides its own behind a dot.
+            if let Some((name, _)) = face.families.first().filter(|(n, _)| !n.starts_with('.')) {
+                *all.entry(name.clone()).or_insert(false) |= face.monospaced;
+            }
+        }
+        Ok(all.into_iter().map(|(name, mono)| Font { name, mono }).collect())
+    })
+    .await
+}
+
 #[derive(Serialize)]
 pub struct Repo {
     worktrees: Vec<git::Worktree>,
     commits: Vec<graph::Commit>,
     /// Of the selected worktree. None when it no longer exists.
     status: Option<git::Status>,
+    /// A merge, a rebase… waiting to be finished in the selected worktree.
+    progress: Option<history::Progress>,
 }
 
 /// Everything the project view shows about git, read at once since it is polled.
 #[tauri::command]
 pub async fn repo(path: PathBuf, worktree: PathBuf, limit: usize) -> Answer<Repo> {
     blocking(move || {
-        let status = if worktree.is_dir() { Some(git::status(&worktree)?) } else { None };
-        Ok(Repo { worktrees: git::worktrees(&path)?, commits: graph::graph(&path, limit)?, status })
+        let exists = worktree.is_dir();
+        let status = if exists { Some(git::status(&worktree)?) } else { None };
+        let progress = if exists { history::progress(&worktree)? } else { None };
+        let worktrees = git::worktrees(&path)?;
+        let dirty = status.as_ref().is_some_and(|s| !s.changes.is_empty());
+        let pending = worktrees.iter().find(|w| dirty && w.path == worktree).map(|w| w.head.as_str());
+        let commits = graph::graph(&path, limit, pending)?;
+        Ok(Repo { worktrees, commits, status, progress })
     })
     .await
 }
@@ -249,6 +306,22 @@ pub async fn commit(worktree: PathBuf, message: String, paths: Vec<String>) -> A
 #[tauri::command]
 pub async fn checkout(worktree: PathBuf, target: String) -> Answer<()> {
     blocking(move || git::checkout(&worktree, &target)).await
+}
+
+/// Everything the graph does to commits, branches, tags and stashes.
+#[tauri::command]
+pub async fn history(worktree: PathBuf, op: history::Op) -> Answer<()> {
+    blocking(move || history::run(&worktree, &op)).await
+}
+
+#[tauri::command]
+pub async fn published(path: PathBuf, hash: String) -> Answer<bool> {
+    blocking(move || history::published(&path, &hash)).await
+}
+
+#[tauri::command]
+pub async fn compare(path: PathBuf, from: String, to: String) -> Answer<String> {
+    blocking(move || history::compare(&path, &from, &to)).await
 }
 
 #[tauri::command]

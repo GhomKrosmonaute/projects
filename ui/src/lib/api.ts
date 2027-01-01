@@ -1,3 +1,4 @@
+import type { Theme } from "./theme.svelte";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 
@@ -39,9 +40,10 @@ export interface Worktree {
 }
 export interface Ref {
   name: string;
-  kind: "branch" | "remote" | "tag";
+  kind: "branch" | "remote" | "tag" | "stash";
 }
 export interface Commit {
+  /** Empty for the changes that are not committed yet. */
   hash: string;
   parents: string[];
   author: string;
@@ -68,7 +70,25 @@ export interface RepoState {
   worktrees: Worktree[];
   commits: Commit[];
   status: Status | null;
+  progress: Progress | null;
 }
+/** What git started in the worktree and waits to finish. */
+export type Progress = "merge" | "rebase" | "cherry-pick" | "revert";
+/** Commits go from the newest to the oldest. */
+export type HistoryOp =
+  | { op: "branch"; name: string; at: string }
+  | { op: "rename_branch"; from: string; to: string }
+  | { op: "delete_branch" | "delete_remote_branch" | "push_tag" | "delete_tag"; name: string }
+  | { op: "tag"; name: string; at: string; message: string }
+  | { op: "cherry_pick" | "revert" | "drop"; commits: string[] }
+  | { op: "squash"; commits: string[]; message: string }
+  | { op: "reset"; to: string; mode: "soft" | "mixed" | "hard" }
+  | { op: "merge"; target: string }
+  | { op: "rebase"; onto: string }
+  | { op: "stash"; message: string }
+  | { op: "stash_apply" | "stash_pop" | "stash_drop"; hash: string }
+  | { op: "resolve"; path: string; with: "current" | "incoming" | "edited" }
+  | { op: "discard" | "force_push" | "continue" | "skip" | "abort" };
 export interface Removal {
   changes: number;
   unpushed: number;
@@ -234,6 +254,15 @@ export const api = {
   pull: (worktree: string) => invoke<void>("pull", { worktree }),
   push: (worktree: string) => invoke<void>("push", { worktree }),
   diff: (worktree: string, file: string) => invoke<string>("diff", { worktree, file }),
+  theme: () => invoke<Theme>("theme"),
+  saveTheme: (theme: Theme) => invoke<void>("save_theme", { theme }),
+  addWallpaper: (source: string) => invoke<string>("add_wallpaper", { source }),
+  wallpaper: (file: string) => invoke<ArrayBuffer>("wallpaper", { file }),
+  fonts: () => invoke<{ name: string; mono: boolean }[]>("fonts"),
+  pickImage: () => open({ filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "webp", "gif"] }] }),
+  history: (worktree: string, op: HistoryOp) => invoke<void>("history", { worktree, op }),
+  published: (path: string, hash: string) => invoke<boolean>("published", { path, hash }),
+  compare: (path: string, from: string, to: string) => invoke<string>("compare", { path, from, to }),
   commitDetail: (path: string, hash: string) => invoke<CommitDetail>("commit_detail", { path, hash }),
   saveSettings: (settings: Settings) => invoke<void>("save_settings", { settings }),
   launchOptions: (project: string) => invoke<LaunchOption[]>("launch_options", { project }),

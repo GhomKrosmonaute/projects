@@ -149,7 +149,7 @@
     gap: 7px;
   }
   .row > :global(svg) {
-    color: #a9b1ff;
+    color: var(--soft);
   }
   .row[aria-expanded] > :global(svg) {
     color: var(--sun);

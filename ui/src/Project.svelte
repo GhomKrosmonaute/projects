@@ -1,20 +1,23 @@
 <script lang="ts">
+  import Ask from "./Ask.svelte";
   import Badge from "./Badge.svelte";
   import Changes from "./Changes.svelte";
   import CommitView from "./CommitView.svelte";
   import Confirm from "./Confirm.svelte";
+  import Conflicts from "./Conflicts.svelte";
   import Editor from "./Editor.svelte";
   import Empty from "./Empty.svelte";
   import Files from "./Files.svelte";
   import Graph from "./Graph.svelte";
   import Icon from "./Icon.svelte";
+  import Menu from "./Menu.svelte";
   import NewWorktree from "./NewWorktree.svelte";
   import RemoveWorktree from "./RemoveWorktree.svelte";
   import Splitter from "./Splitter.svelte";
   import Terminal from "./Terminal.svelte";
   import { listen } from "@tauri-apps/api/event";
   import { onDestroy } from "svelte";
-  import type { Action, Question } from "./lib/actions";
+  import type { MenuAt, Prompt, Question } from "./lib/actions";
   import {
     api,
     type Choice,
@@ -28,17 +31,19 @@
   import { Chat, chats, isLive, stateKey } from "./lib/chats.svelte";
   import { Doc, docs } from "./lib/docs.svelte";
   import { t } from "./lib/i18n.svelte";
+  import { commitActions, groupActions, pendingActions, refActions, short, type Context } from "./lib/history";
   import { LEVELS, modelName } from "./lib/models.svelte";
   import { panels } from "./lib/panels.svelte";
 
   let { project, visible, onerror }: { project: Project; visible: boolean; onerror: (e: unknown) => void } = $props();
 
   const PAGE = 300;
-  let repo = $state.raw<RepoState>({ worktrees: [], commits: [], status: null });
+  let repo = $state.raw<RepoState>({ worktrees: [], commits: [], status: null, progress: null });
   // svelte-ignore state_referenced_locally
   let selected = $state(project.path);
   let limit = $state(PAGE);
-  let opened = $state<Commit[]>([]);
+  /** Commits, and comparisons of two commits. */
+  let opened = $state<{ id: string; hash: string; from?: string; title: string; commit: Commit }[]>([]);
   /** Empty: the first agent of the worktree, or else its changes. */
   let tab = $state("");
   // In a narrow window, it would leave no room for the work itself.
@@ -49,7 +54,7 @@
 
   const current = $derived(repo.worktrees.find((w) => w.path === selected) ?? repo.worktrees[0]);
   const branches = $derived(
-    repo.commits.flatMap((c) => c.refs.filter((r) => r.kind !== "tag").map((r) => r.name)),
+    repo.commits.flatMap((c) => c.refs.filter((r) => r.kind !== "tag" && r.kind !== "stash").map((r) => r.name)),
   );
 
   const list = $derived(chats.of(project.path));
@@ -64,6 +69,8 @@
   const shownFile = $derived(files.find((d) => d.id === shown));
   let options = $state.raw<LaunchOption[]>([]);
   let question = $state.raw<Question | null>(null);
+  let prompt = $state.raw<Prompt | null>(null);
+  let menuAt = $state.raw<MenuAt | null>(null);
   let menu = $state<HTMLDetailsElement>();
   /** For the agents launched from the menu; empty: as in the settings. */
   let level = $state("");
@@ -263,27 +270,64 @@
     running = "";
   }
 
-  function actionsFor(c: Commit): Action[] {
-    const list: Action[] = [];
-    for (const r of c.refs.filter((r) => r.kind !== "tag")) {
-      const other = repo.worktrees.find((w) => w.branch === r.name && r.kind === "branch");
-      if (other?.path === selected) continue;
-      // Git refuses the same branch in two worktrees.
-      if (other) list.push({ label: `${t("goTo")} ${r.name}`, run: () => (selected = other.path) });
-      else list.push({ label: `${t("checkout")} ${r.name}`, run: () => act(() => api.checkout(selected, r.name)) });
-    }
-    list.push({ label: t("checkoutCommit"), run: () => act(() => api.checkout(selected, c.hash)) });
-    list.push({ label: t("newWorktreeHere"), run: () => (creating = c.hash) });
-    return list;
+  const context = $derived<Context>({
+    project,
+    repo,
+    worktree: selected,
+    run: (op) => act(() => api.history(selected, op)),
+    checkout: (target) => void act(() => api.checkout(selected, target)),
+    select: (worktree) => (selected = worktree),
+    newWorktree: (base) => (creating = base),
+    compare: (from, to) => {
+      const id = `${from.hash}..${to.hash}`;
+      if (!opened.some((o) => o.id === id)) opened.push({ id, hash: to.hash, from: from.hash, title: `${short(from.hash)} → ${short(to.hash)}`, commit: to });
+      tab = id;
+    },
+    copy,
+    ask: (q) => (question = q),
+    prompt: (p) => (prompt = p),
+    onerror,
+  });
+  const actionsFor = (c: Commit) => (c.hash ? commitActions(context, c) : pendingActions(context, () => (tab = "changes")));
+
+  let note = $state("");
+  let noteTimer: ReturnType<typeof setTimeout>;
+  function copy(text: string) {
+    navigator.clipboard.writeText(text).then(() => {
+      note = t("copied", { text: text.split("\n")[0] });
+      clearTimeout(noteTimer);
+      noteTimer = setTimeout(() => (note = ""), 1800);
+    }, onerror);
+  }
+
+  function push() {
+    const { ahead = 0, behind = 0 } = repo.status ?? {};
+    if (!ahead || !behind) return network("push");
+    // Git would refuse: the history was rewritten, here or there.
+    question = {
+      title: t("forceTitle"),
+      text: t("forceText", { count: String(behind) }),
+      answers: [
+        {
+          label: t("forceYes"),
+          kind: "danger-button",
+          run: async () => {
+            running = "push";
+            await context.run({ op: "force_push" });
+            running = "";
+          },
+        },
+      ],
+    };
   }
 
   function open(c: Commit) {
-    if (!opened.some((o) => o.hash === c.hash)) opened.push(c);
+    if (!opened.some((o) => o.id === c.hash)) opened.push({ id: c.hash, hash: c.hash, title: c.subject, commit: c });
     tab = c.hash;
   }
-  function close(hash: string) {
-    opened = opened.filter((o) => o.hash !== hash);
-    if (tab === hash) tab = opened.at(-1)?.hash ?? "changes";
+  function close(id: string) {
+    opened = opened.filter((o) => o.id !== id);
+    if (tab === id) tab = opened.at(-1)?.id ?? "changes";
   }
 
   async function created(branch?: string) {
@@ -378,12 +422,12 @@
             <button class="icon" title={t("close")} aria-label={`${t("close")} ${d.name}`} onclick={() => closeFile(d)}><Icon name="close" size={14} /></button>
           </div>
         {/each}
-        {#each opened as c (c.hash)}
-          <div class={["tab", shown === c.hash && "on"]}>
-            <button class="label" title={c.subject} onclick={() => (tab = c.hash)}>
-              <Icon name="commit" /><span class="cut">{c.subject}</span>
+        {#each opened as c (c.id)}
+          <div class={["tab", shown === c.id && "on"]}>
+            <button class="label" title={c.title} onclick={() => (tab = c.id)}>
+              <Icon name="commit" /><span class="cut">{c.title}</span>
             </button>
-            <button class="icon" title={t("close")} aria-label={`${t("close")} ${c.subject}`} onclick={() => close(c.hash)}
+            <button class="icon" title={t("close")} aria-label={`${t("close")} ${c.title}`} onclick={() => close(c.id)}
               ><Icon name="close" size={14} /></button
             >
           </div>
@@ -421,6 +465,9 @@
         {/if}
       </div>
     </div>
+    {#if repo.status && (repo.progress || repo.status.changes.some((c) => c.kind === "conflict"))}
+      <Conflicts progress={repo.progress} status={repo.status} run={context.run} ask={context.ask} onopen={edit} />
+    {/if}
     <div class="views">
       <div class="view" hidden={shown !== "changes"}>
         {#if repo.status && current}
@@ -451,12 +498,16 @@
           {/each}
         </div>
       </div>
-      {#each opened as c (c.hash)}
-        <div class="view" hidden={shown !== c.hash}>
+      {#each opened as c (c.id)}
+        <div class="view" hidden={shown !== c.id}>
           <CommitView
             repo={project.path}
             hash={c.hash}
-            actions={actionsFor(repo.commits.find((o) => o.hash === c.hash) ?? c)}
+            from={c.from}
+            title={c.title}
+            actions={actionsFor(repo.commits.find((o) => o.hash === c.hash) ?? c.commit)}
+            oncopy={copy}
+            onmenu={(m) => (menuAt = m)}
             {onerror}
           />
         </div>
@@ -476,7 +527,7 @@
           <Icon name="pull" />{t("pull")}
           {#if repo.status?.behind}<span class="count">{repo.status.behind}</span>{/if}
         </button>
-        <button class="quiet" disabled={!!running || !current?.branch} onclick={() => network("push")}>
+        <button class="quiet" disabled={!!running || !current?.branch} onclick={push}>
           <Icon name="push" />{t("push")}
           {#if repo.status?.ahead}<span class="count">{repo.status.ahead}</span>{/if}
         </button>
@@ -488,8 +539,14 @@
         commits={repo.commits}
         worktrees={repo.worktrees}
         current={current?.path ?? ""}
-        more={repo.commits.length >= limit}
+        more={repo.commits.filter((c) => c.hash).length >= limit}
+        changes={repo.status?.changes ?? []}
         actions={actionsFor}
+        refActions={(r, c) => refActions(context, r, c)}
+        groupActions={(commits) => groupActions(context, commits)}
+        onmenu={(m) => (menuAt = m)}
+        oncopy={copy}
+        onpending={() => (tab = "changes")}
         onopen={open}
         onmore={() => (limit += PAGE)}
       />
@@ -500,6 +557,13 @@
 {#if question}
   <Confirm {question} onclose={() => (question = null)} />
 {/if}
+{#if prompt}
+  <Ask {prompt} onclose={() => (prompt = null)} />
+{/if}
+{#if menuAt}
+  <Menu at={menuAt} onclose={() => (menuAt = null)} />
+{/if}
+{#if note}<div class="note cut" role="status">{note}</div>{/if}
 {#if creating}
   <NewWorktree {project} base={creating} {branches} {act} onclose={created} />
 {/if}
@@ -508,6 +572,19 @@
 {/if}
 
 <style>
+  .note {
+    position: fixed;
+    z-index: 6;
+    bottom: 20px;
+    left: 50%;
+    translate: -50%;
+    max-width: 80vw;
+    padding: 8px 14px;
+    border-radius: 10px;
+    background: var(--rail);
+    color: var(--strong);
+    box-shadow: var(--shade);
+  }
   .project {
     height: 100%;
     display: grid;
@@ -523,7 +600,7 @@
   aside {
     overflow-y: auto;
     padding: 12px 10px;
-    background: var(--side);
+    background: var(--side-bg);
   }
   .left {
     grid-area: 1 / 1;
@@ -742,7 +819,7 @@
     padding: 6px;
     border-radius: 12px;
     background: var(--rail);
-    box-shadow: 0 8px 28px #0009;
+    box-shadow: var(--shade);
     --behind: var(--rail);
   }
   .stop {
@@ -801,7 +878,7 @@
     padding: 0 5px;
     border-radius: 9px;
     background: var(--sun);
-    color: var(--ink);
+    color: var(--on-sun);
     font-size: 12px;
     font-weight: 600;
     line-height: 18px;

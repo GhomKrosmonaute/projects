@@ -6,27 +6,39 @@
   import { api, type AgentEvent, type Message } from "./lib/api";
   import { type Chat, isLive, notify } from "./lib/chats.svelte";
   import { t, time } from "./lib/i18n.svelte";
+  import { theme } from "./lib/theme.svelte";
 
   let { chat, shown, onerror }: { chat: Chat; shown: boolean; onerror: (e: unknown) => void } = $props();
 
   // svelte-ignore state_referenced_locally
   const id = chat.entry.id;
   const term = new Terminal({
-    fontFamily: '"JetBrains Mono", "Cascadia Mono", "DejaVu Sans Mono", Menlo, Consolas, monospace',
-    fontSize: 13,
     scrollback: 10000,
-    theme: {
-      background: "#181930",
-      foreground: "#dfe1f4",
-      cursor: "#dfe1f4",
-      selectionBackground: "#5865f280",
-      scrollbarSliderBackground: "#3b3e68",
-      scrollbarSliderHoverBackground: "#50548a",
-      scrollbarSliderActiveBackground: "#50548a",
-    },
+    allowTransparency: true,
   });
   const fit = new FitAddon();
   term.loadAddon(fit);
+  $effect(() => {
+    const { css, colors, light } = theme;
+    // Transparent over the same color: the wallpaper shows, and the contrast stays right.
+    term.options.theme = {
+      background: `${colors.rail}00`,
+      foreground: colors.text,
+      cursor: colors.text,
+      cursorAccent: colors.rail,
+      selectionBackground: `${colors.accent}80`,
+      scrollbarSliderBackground: css["--line"],
+      scrollbarSliderHoverBackground: colors.muted,
+      scrollbarSliderActiveBackground: colors.muted,
+    };
+    // Agents choose their colors for a dark terminal.
+    term.options.minimumContrastRatio = light ? 4.5 : 1;
+  });
+  $effect(() => {
+    term.options.fontFamily = theme.css["--mono"];
+    term.options.fontSize = parseFloat(theme.css["--code"]);
+    if (term.element?.clientWidth) fit.fit();
+  });
   const project = $derived(chat.entry.project.split(/[\\/]/).at(-1) ?? "");
 
   const send = (data: string) => void api.writeAgent(id, data).catch(onerror);
@@ -201,7 +213,7 @@
     display: flex;
     flex-direction: column;
     visibility: hidden;
-    background: var(--rail);
+    background: var(--rail-bg);
   }
   .shown {
     visibility: visible;
@@ -259,5 +271,9 @@
     margin: 0;
     padding: 8px 10px 8px 16px;
     background: var(--line);
+  }
+  /* xterm paints it black, under the color of the theme. */
+  .agent :global(.xterm .xterm-viewport) {
+    background: none;
   }
 </style>

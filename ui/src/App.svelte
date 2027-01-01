@@ -14,6 +14,7 @@
   import { updates } from "./lib/updates.svelte";
   import UpdateButton from "./UpdateButton.svelte";
   import { looks } from "./lib/looks.svelte";
+  import { theme } from "./lib/theme.svelte";
   import { models } from "./lib/models.svelte";
 
   let tabs = $state<P[]>([]);
@@ -50,6 +51,7 @@
     if (active === ABSENT + p.remote) active = null;
     api.closeSharedTab(p.remote).catch(fail);
   }
+  theme.start(fail);
   api.settings().then((s) => setLanguage(s.language), fail);
   api.agents().then((l) => (looks.learn(l.agents), models.learn(l.agents)), fail);
 
@@ -181,7 +183,7 @@
     display: flex;
     gap: 4px;
     padding: 8px;
-    background: var(--rail);
+    background: var(--rail-bg);
   }
   .tab {
     display: flex;
@@ -223,6 +225,7 @@
     border-radius: 6px;
   }
   main {
+    background: var(--main-bg);
     flex: 1;
     min-height: 0;
   }
@@ -252,8 +255,8 @@
     margin: 0;
     padding: 8px 16px;
     align-items: center;
-    background: #5a2740;
-    color: #ffdfe2;
+    background: color-mix(in srgb, var(--danger) 28%, var(--main));
+    color: var(--strong);
     user-select: text;
   }
 </style>

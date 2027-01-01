@@ -7,7 +7,7 @@ use ghom_core::project::{self, Project};
 use ghom_core::settings::Settings;
 use ghom_core::store::Entry;
 use ghom_core::sync::{self, BEAT_MS, Machine, Owner, Shared, SharedConversation, SharedProject};
-use ghom_core::git;
+use ghom_core::{git, theme};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -229,8 +229,15 @@ pub fn remote_state(id: &str) -> Result<Option<Remote>> {
 
 /// Polls the shared folder and tells the interface when its lists changed.
 pub fn watch(app: AppHandle) {
+    let theme = || shared().and_then(|s| theme::version(&s.dir));
+    let mut known = theme();
     loop {
         std::thread::sleep(PULL);
+        // None while the drive writes the file, or without it.
+        if let Some(now) = theme().filter(|t| known.as_ref() != Some(t)) {
+            known = Some(now);
+            let _ = app.emit("theme", ());
+        }
         if pull(&app).unwrap_or(false) {
             let _ = app.emit("shared", ());
         }

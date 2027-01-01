@@ -334,7 +334,7 @@
     gap: 16px;
   }
   .action {
-    color: #b3baff;
+    color: var(--soft);
     font-weight: 500;
   }
   .forget {
@@ -373,7 +373,7 @@
     gap: 5px;
     height: 30px;
     padding: 0 10px;
-    color: #b3baff;
+    color: var(--soft);
     font-size: 14px;
     font-weight: 500;
   }

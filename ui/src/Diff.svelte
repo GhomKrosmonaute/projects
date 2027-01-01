@@ -46,7 +46,7 @@
     width: max-content;
     min-width: 100%;
     margin: 0;
-    font: 12.5px/1.5 var(--mono);
+    font: var(--code)/1.5 var(--mono);
     tab-size: 4;
     user-select: text;
   }
@@ -69,11 +69,11 @@
   }
   .add {
     background: #23a55a26;
-    color: #a5e8bf;
+    color: color-mix(in srgb, var(--good) 75%, var(--strong));
   }
   .del {
     background: #f23f4326;
-    color: #ffb8ba;
+    color: color-mix(in srgb, var(--danger) 75%, var(--strong));
   }
   .empty {
     padding: 0 16px;

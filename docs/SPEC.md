@@ -37,9 +37,20 @@ Un onglet par projet en cours, restauré au lancement. Trois colonnes, style Dis
 ### Graph git
 
 - Commits, branches, tags, remotes, et HEAD de chaque worktree mis en évidence.
-- Clic sur un commit : détail et diff.
-- Actions : checkout, création d'un worktree, commit, push, pull (fast-forward uniquement **(défaut)**), fetch.
-- Hors périmètre : merge, rebase, résolution de conflits, force push. Un agent ou un terminal s'en charge.
+- Changements en cours : première ligne de l'arbre, sans nom, reliée au commit courant.
+- Clic sur un commit : détail, diff et copie du SHA. Ctrl ou Maj + clic : sélection de plusieurs commits.
+- Actions sur un commit (clic droit) : copies, checkout, branche, tag, worktree, cherry-pick, revert, reset, renommage du message, suppression, merge et rebase.
+- Actions sur une sélection : copie des SHA, comparaison, cherry-pick, revert, squash, suppression.
+- Stash : création, application, suppression.
+- Une opération arrêtée par un conflit affiche un bandeau : fichiers en conflit, continuer, passer ou abandonner.
+- Réécrire des commits déjà publiés, ou forcer un push, demande toujours confirmation.
+- Push, pull (fast-forward uniquement **(défaut)**), fetch.
+
+### Thème
+
+- Huit thèmes, dont deux clairs et un très contrasté. Les couleurs modifiées sont gardées pour chaque thème.
+- Réglages : couleurs, polices de l'interface et du code, tailles, espacements, arrondis, fond d'écran (opacité et flou).
+- Enregistré dans `theme.toml`, à part des réglages, avec une copie de l'image. Avec un dossier partagé, les deux suivent sur les autres ordinateurs.
 
 ## 3. Worktrees
 

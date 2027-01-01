@@ -1,10 +1,12 @@
 <script lang="ts">
   import AgentEditor from "./AgentEditor.svelte";
+  import Appearance from "./Appearance.svelte";
   import Badge from "./Badge.svelte";
   import Icon from "./Icon.svelte";
   import OrderEditor from "./OrderEditor.svelte";
   import { api, type AgentList, type Choice, type Orders, type Project, type Settings } from "./lib/api";
   import { setLanguage, t } from "./lib/i18n.svelte";
+  import { theme } from "./lib/theme.svelte";
   import { looks } from "./lib/looks.svelte";
   import { updates } from "./lib/updates.svelte";
   import UpdateButton from "./UpdateButton.svelte";
@@ -27,6 +29,7 @@
   async function share(dir: string | null) {
     try {
       settings = await api.setShared(dir);
+      void theme.reload();
       setLanguage(settings.language);
       load();
     } catch (e) {
@@ -101,6 +104,7 @@
       </label>
 
       </section>
+      <Appearance {onerror} />
       <section>
       <h2>{t("updates")}</h2>
       <p role="status">
@@ -211,7 +215,7 @@
     margin-bottom: 14px;
     padding: 20px;
     border-radius: 16px;
-    background: var(--side);
+    background: var(--side-bg);
   }
   h3 {
     margin: 20px 0 6px;
