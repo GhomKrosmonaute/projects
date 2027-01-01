@@ -9,6 +9,11 @@ const repo = "https://github.com/GhomKrosmonaute/projects";
 const path = t.lang === "en" ? "/" : "/fr";
 const url = new URL(path, Astro.site).href;
 const og = new URL("/og.png", Astro.site).href;
+const systems = [
+  ["Windows", ["msi"]],
+  ["macOS", ["arm", "intel"]],
+  ["Linux", ["appimage", "deb", "rpm"]],
+] as const;
 const build = `git clone ${repo}\ncd projects\npnpm install\npnpm tauri build`;
 // Lanes of the small graph: [lane, lines drawn behind the row]
 const lanes = ["M12 15V45", "M12 -15V45", "M12 -15V45M12 15C12 32 30 28 30 45", "M12 -15V45M30 -15V45", "M12 -15V45M30 -15V15C30 32 12 28 12 45", "M12 -15V15"];
@@ -209,14 +214,23 @@ const lanes = ["M12 15V45", "M12 -15V45", "M12 -15V45M12 15C12 32 30 28 30 45", 
         <div class="wrap">
           <svg class="rails" viewBox="0 0 520 760" aria-hidden="true"><g fill="none" stroke-width="46" stroke-linecap="round"><path d="M190 470C190 300 420 380 420 190" /><path d="M190 110V900" /></g><circle cx="190" cy="110" r="56" /><circle cx="420" cy="180" r="56" /></svg>
           <h2>{t.get.h2}</h2>
-          <p class="lead" data-soon>{t.get.soon}</p>
-          <p class="lead" data-ready hidden>{t.get.ready}</p>
-          <div class="shell" data-soon><pre><code>{build}</code></pre><button data-copy={build} data-done={t.get.copied}>{t.get.copy}</button></div>
-          <div class="cta">
-            <a class="button sun" data-download data-label={t.hero.download} href={repo}>{t.get.star}</a>
-            <a class="button ghosty" data-soon href="https://v2.tauri.app/start/prerequisites/">{t.get.guide}</a>
-            <a class="button ghosty" data-ready hidden href={`${repo}/releases/latest`}>{t.get.all}</a>
-          </div>
+          <p class="lead">{t.get.p}</p>
+          <ul class="systems">
+            {systems.map(([name, files]) => (
+              <li data-system={name}>
+                <h3>{name}</h3>
+                <div>{files.map((f) => <a class="button ghosty" data-file-kind={f} href={`${repo}/releases/latest`}>{t.get.files[f]}</a>)}</div>
+                <p>{t.get.first[name]}</p>
+              </li>
+            ))}
+          </ul>
+          <p class="after">{t.get.updates}</p>
+          <p class="links"><a href={`${repo}/releases/latest`}>{t.get.all}</a><a href={repo}>{t.get.star}</a></p>
+          <details class="source">
+            <summary>{t.get.source}</summary>
+            <p>{t.get.need} <a href="https://v2.tauri.app/start/prerequisites/">{t.get.guide}</a></p>
+            <div class="shell"><pre><code>{build}</code></pre><button data-copy={build} data-done={t.get.copied}>{t.get.copy}</button></div>
+          </details>
         </div>
       </section>
     </main>

@@ -158,26 +158,32 @@ for (const b of $$("[data-copy]"))
     b.textContent = b.dataset.done!;
   });
 
-// Downloads appear by themselves once a release is published.
-const systems = [
-  { name: "Windows", test: /Windows/, file: /\.msi$|\.exe$/ },
-  { name: "macOS", test: /Macintosh/, file: /\.dmg$/ },
-  { name: "Linux", test: /Linux(?!.*Android)/, file: /\.AppImage$/ },
-];
-fetch("https://api.github.com/repos/GhomKrosmonaute/projects/releases")
-  .then((r) => (r.ok ? r.json() : []))
-  .then((releases) => {
-    const release = releases.find((r: { prerelease: boolean }) => !r.prerelease);
-    if (!release) return;
-    for (const e of $$("[data-soon]")) e.hidden = true;
-    for (const e of $$("[data-ready]")) e.hidden = false;
-    const system = systems.find((s) => s.test.test(navigator.userAgent));
-    const files = release.assets.filter((a: { name: string }) => system?.file.test(a.name));
-    if (!system || !files.length) return;
-    for (const a of $$<HTMLAnchorElement>("[data-download]")) {
-      a.textContent = `${a.dataset.label} ${system.name}`;
-      // Macs come with two processors: let the visitor choose.
-      a.href = files.length === 1 ? files[0].browser_download_url : release.html_url;
+// Direct links to the files of the latest release; without them, the links lead to its page.
+const kinds: Record<string, RegExp> = {
+  msi: /\.msi$/,
+  arm: /aarch64\.dmg$/,
+  intel: /x64\.dmg$/,
+  appimage: /\.AppImage$/,
+  deb: /\.deb$/,
+  rpm: /\.rpm$/,
+};
+const agent = navigator.userAgent;
+const system = /Windows/.test(agent) ? "Windows" : /Macintosh/.test(agent) ? "macOS" : /Linux(?!.*Android)/.test(agent) ? "Linux" : "";
+const mine = document.querySelector<HTMLElement>(`[data-system="${system}"]`);
+if (mine) {
+  mine.classList.add("mine");
+  mine.parentElement!.prepend(mine);
+  for (const a of $$<HTMLAnchorElement>("[data-download]")) {
+    a.textContent = `${a.dataset.label} ${system}`;
+    a.href = "#get";
+  }
+}
+fetch("https://api.github.com/repos/GhomKrosmonaute/projects/releases/latest")
+  .then((r) => (r.ok ? r.json() : { assets: [] }))
+  .then(({ assets }: { assets: { name: string; browser_download_url: string }[] }) => {
+    for (const a of $$<HTMLAnchorElement>("[data-file-kind]")) {
+      const file = assets.find((f) => kinds[a.dataset.fileKind!].test(f.name));
+      if (file) a.href = file.browser_download_url;
     }
   })
   .catch(() => {});
