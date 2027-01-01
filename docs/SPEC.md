@@ -211,12 +211,12 @@ Levés par le prototype (Linux) :
 - **Relais** : Claude → agy → retour dans la même session Claude, avec un épuisement simulé.
 - **Changement de session dans l'agent** (`/clear`) : suivi pour Claude Code.
 - **Codex** 0.180 : quota réel, lancement sans permissions, fin de tour, reprise après redémarrage et complétion avec `gpt-6-luna`.
-- **Mise à jour intégrée** : AppImage 0.1.0 remplacée puis relancée en 0.1.1, depuis un serveur local.
+- **Mise à jour intégrée** : AppImage et rpm (Fedora 45, en conteneur) mis à jour depuis la release GitHub, par le bouton. Fedora refuse un rpm sans signature interne : l'application l'installe avec `--nosignature`, après avoir vérifié celle de la release.
 
 Encore ouverts :
 
 - **Épuisement réel** : jamais rencontré pendant les essais.
 - **Autorisation GitHub par code** : l'OAuth App existe et GitHub délivre bien un code. L'accord final, puis la liste des dépôts et le clone avec ce jeton, n'ont été testés que sur un serveur local.
-- **Windows et macOS** : jamais compilés ni lancés. La CI fera le premier contrôle, un essai réel sera nécessaire. Sous Windows, les agents installés par npm sont des fichiers `.cmd` : leur lancement est à vérifier en premier.
+- **Windows et macOS** : compilés et testés par la CI, jamais essayés à la main. Sous Windows, les agents installés par npm sont des fichiers `.cmd` : leur lancement est à vérifier en premier.
 - **Clé de signature des mises à jour** : `~/.tauri/ghom-projects.key`, hors du dépôt. Perdue, les applications installées ne pourront plus se mettre à jour.
 - **Adresse des mises à jour** : `GhomKrosmonaute/projects`. Renommer le dépôt après la première version couperait les mises à jour.

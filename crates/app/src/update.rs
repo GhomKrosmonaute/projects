@@ -52,12 +52,32 @@ pub async fn install_update(app: AppHandle, progress: Channel<u64>) -> Answer<()
     let bytes = update.download(on_chunk, || {}).await.map_err(|e| e.to_string())?;
     let _ = progress.send(100);
     // It waits for the password: not on the thread that serves the other commands.
-    tauri::async_runtime::spawn_blocking(move || update.install(bytes))
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(target_os = "linux")]
+        if bundle_type() == Some(tauri::utils::config::BundleType::Rpm) {
+            return install_rpm(&bytes);
+        }
+        update.install(bytes).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())??;
     app.request_restart();
     Ok(())
+}
+
+/// The updater calls `rpm -U` alone, which recent Fedora versions refuse: they require a signature
+/// inside the package. Ours is beside it, and `download` has just checked it.
+#[cfg(target_os = "linux")]
+fn install_rpm(package: &[u8]) -> Answer<()> {
+    let folder = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let file = folder.path().join("ghom-projects.rpm");
+    std::fs::write(&file, package).map_err(|e| e.to_string())?;
+    let done = std::process::Command::new("pkexec")
+        .args(["rpm", "-U", "--nosignature"])
+        .arg(&file)
+        .output()
+        .map_err(|e| e.to_string())?;
+    if done.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&done.stderr).trim().to_string()) }
 }
 
 #[tauri::command]
