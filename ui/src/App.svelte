@@ -1,6 +1,7 @@
 <script lang="ts">
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import Confirm from "./Confirm.svelte";
+  import Computer from "./Computer.svelte";
   import Avatar from "./Avatar.svelte";
   import Icon from "./Icon.svelte";
   import Home from "./Home.svelte";
@@ -23,6 +24,7 @@
   let question = $state.raw<Question | null>(null);
   // Not a path, so never a project.
   const SETTINGS = ":settings";
+  const COMPUTER = ":computer";
 
   const fail = (e: unknown) => (error = String(e));
 
@@ -105,6 +107,7 @@
 <div class="app">
   <nav>
     <button class={["tab", active === null && "on"]} onclick={() => (active = null)}><Icon name="home" />{t("home")}</button>
+    <button class={["tab", active === COMPUTER && "on"]} title={t("computerHelp")} onclick={() => (active = COMPUTER)}><Icon name="terminal" />{t("computer")}</button>
     {#each tabs as p (p.path)}
       <div class={["tab", active === p.path && "on"]}>
         <button class="name" title={p.path} onclick={() => (active = p.path)}>
@@ -138,6 +141,7 @@
   {/if}
   <!-- Views stay mounted: a hidden project keeps its terminals. -->
   <main hidden={active !== null}><Home onopen={show} onerror={fail} visible={active === null} /></main>
+  <main hidden={active !== COMPUTER}><Computer visible={active === COMPUTER} onerror={fail} /></main>
   {#if active === SETTINGS}<main><Settings projects={tabs} onerror={fail} oninstall={install} /></main>{/if}
   {#each absent as p (p.remote)}
     {#if active === ABSENT + p.remote}

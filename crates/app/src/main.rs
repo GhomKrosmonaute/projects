@@ -68,6 +68,7 @@ fn main() {
             commands::commit_detail,
             commands::save_settings,
             agents::launch_options,
+            agents::computer,
             agents::conversations,
             agents::create_conversation,
             agents::run_conversation,

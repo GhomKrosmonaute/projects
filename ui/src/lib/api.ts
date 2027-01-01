@@ -268,6 +268,8 @@ export const api = {
   commitDetail: (path: string, hash: string) => invoke<CommitDetail>("commit_detail", { path, hash }),
   saveSettings: (settings: Settings) => invoke<void>("save_settings", { settings }),
   launchOptions: (project: string) => invoke<LaunchOption[]>("launch_options", { project }),
+  /** What owns the conversations outside of any project, and the folder they start in. */
+  computer: () => invoke<{ project: string; folder: string }>("computer"),
   conversations: (project: string) => invoke<Conversation[]>("conversations", { project }),
   createConversation: (project: string, worktree: string, choice: Choice) =>
     invoke<Conversation>("create_conversation", { project, worktree, choice }),

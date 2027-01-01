@@ -1,7 +1,7 @@
 //! Runs the conversations: one thread each, talking to the interface through one ordered channel.
 
 use crate::commands::{Answer, blocking, with_db};
-use crate::sync::{self, Link, Tick};
+use crate::sync::{self, Follower};
 use anyhow::{Context, Result};
 use ghom_core::agent::{AgentDef, Level, Model, Registry};
 use ghom_core::conversation::{Config, Conversation, Saved, State, Update};
@@ -10,7 +10,7 @@ use ghom_core::relay::Reason;
 use ghom_core::session::{Output, Size};
 use ghom_core::project::Project;
 use ghom_core::settings::{Choice, Settings, Use};
-use ghom_core::store::Entry;
+use ghom_core::store::{COMPUTER, Entry};
 use ghom_core::{completion, process, quota};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -138,8 +138,8 @@ fn run(app: AppHandle, mut conv: Conversation, mut entry: Entry, orders: Receive
     let mut count = entry_messages(&app, &entry.id);
     let mut last_state = None;
     let mut next_step = Instant::now();
-    let mut link = Link::of(&entry);
-    let mut changed = true;
+    // A network drive can take many seconds to answer: never between a key and the agent.
+    let link = Follower::of(&app, &entry);
     let mut moved = None;
     loop {
         match orders.recv_timeout(next_step.saturating_duration_since(Instant::now())) {
@@ -195,15 +195,11 @@ fn run(app: AppHandle, mut conv: Conversation, mut entry: Entry, orders: Receive
             if let Err(e) = saved {
                 send(&ui, Event::Error { message: format!("{e:#}") });
             }
-            changed = true;
+            link.changed();
         }
-        // An unreachable drive must not stop the agent: the next tick tries again.
-        if let Some(Ok(tick)) = link.as_mut().map(|l| l.tick(&app, &entry.id, changed)) {
-            changed = false;
-            if let Tick::Leave(by) = tick {
-                moved = Some(by);
-                break;
-            }
+        moved = link.asked_by();
+        if moved.is_some() {
+            break;
         }
         let state = conv.state();
         if last_state != Some(state) {
@@ -215,10 +211,9 @@ fn run(app: AppHandle, mut conv: Conversation, mut entry: Entry, orders: Receive
         }
     }
     drop(conv);
-    if let Some(l) = link
-        && let Err(e) = l.release(&app, &entry.id) {
-            send(&ui, Event::Error { message: format!("{e:#}") });
-        }
+    if let Err(e) = link.release() {
+        send(&ui, Event::Error { message: format!("{e:#}") });
+    }
     if let Some(by) = moved {
         app.state::<Agents>().0.lock().unwrap().remove(&entry.id);
         send(&ui, Event::Moved { machine: &by.name });
@@ -403,6 +398,22 @@ pub async fn close_conversation(app: AppHandle, id: String) -> Answer<()> {
         app.state::<Agents>().stop(|i, _| i == id);
         sync::delete(&id);
         with_db(&app, |db| db.delete_conversation(&id))
+    })
+    .await
+}
+
+/// Where agents work outside of any project: what owns their conversations, and the user's own folder.
+#[derive(Serialize)]
+pub struct Computer {
+    project: &'static str,
+    folder: PathBuf,
+}
+
+#[tauri::command]
+pub async fn computer(app: AppHandle) -> Answer<Computer> {
+    blocking(move || {
+        with_db(&app, |db| db.add_computer())?;
+        Ok(Computer { project: COMPUTER, folder: dirs::home_dir().context("no home directory")? })
     })
     .await
 }

@@ -25,6 +25,9 @@ pub struct Entry {
     pub elsewhere: Option<String>,
 }
 
+/// Holds the conversations that belong to no project. Not a path, so never a project.
+pub const COMPUTER: &str = ":computer";
+
 impl Store {
     pub fn path() -> Result<PathBuf> {
         Ok(dirs::data_local_dir().context("no data directory")?.join("ghom-projects/state.db"))
@@ -184,6 +187,12 @@ impl Store {
         Ok(())
     }
 
+    /// Conversations need an owner, even those outside of any project.
+    pub fn add_computer(&self) -> Result<()> {
+        self.0.execute("INSERT OR IGNORE INTO project(path, last_opened) VALUES(?1, 0)", [COMPUTER])?;
+        Ok(())
+    }
+
     pub fn close_tab(&self, path: &Path) -> Result<()> {
         self.0.execute("UPDATE project SET tab = NULL WHERE path = ?1", [path.to_string_lossy()])?;
         Ok(())
@@ -201,7 +210,9 @@ impl Store {
 
     /// Every project opened so far, latest first.
     pub fn opened(&self) -> Result<Vec<PathBuf>> {
-        self.paths("SELECT path FROM project ORDER BY last_opened DESC")
+        let mut list = self.paths("SELECT path FROM project ORDER BY last_opened DESC")?;
+        list.retain(|p| p != Path::new(COMPUTER));
+        Ok(list)
     }
 
     fn paths(&self, sql: &str) -> Result<Vec<PathBuf>> {
@@ -300,5 +311,28 @@ mod tests {
         assert_eq!(s.opened().unwrap(), [Path::new("/a"), Path::new("/b")]);
         s.forget(Path::new("/a")).unwrap();
         assert_eq!(s.opened().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn computer_is_not_a_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Store::open(&dir.path().join("s.db")).unwrap();
+        let computer = Path::new(COMPUTER);
+        s.add_computer().unwrap();
+        s.trust(computer).unwrap();
+        s.add_computer().unwrap();
+        assert!(s.trusted(computer).unwrap());
+        assert!(s.opened().unwrap().is_empty() && s.tabs().unwrap().is_empty());
+        let e = Entry {
+            id: "1".into(),
+            project: computer.into(),
+            worktree: dir.path().into(),
+            title: String::new(),
+            agent: "a".into(),
+            ended: false,
+            elsewhere: None,
+        };
+        s.add_conversation(&e, &Saved::new([("a".to_string(), None)])).unwrap();
+        assert_eq!(s.conversations(computer).unwrap(), [e]);
     }
 }

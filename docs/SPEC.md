@@ -26,6 +26,10 @@ Toujours présent. Une recherche et trois listes sans doublons (rapprochement pa
 GitHub : session du CLI `gh` si elle existe, sinon connexion par code dans le navigateur, avec jeton stocké dans
 le trousseau du système.
 
+### Onglet Ordinateur
+
+Toujours présent, à côté de Home : des conversations avec les agents hors de tout projet (diagnostic ou réparation du système, fichiers téléchargés). Elles démarrent dans le dossier personnel, sans graphe ni worktree, avec le même relais et les mêmes ordres de préférence globaux. La confiance est demandée une fois, séparément des projets. Ces conversations restent sur cet ordinateur : elles ne vont pas dans le dossier partagé.
+
 ### Onglet projet
 
 Un onglet par projet en cours, restauré au lancement. Trois colonnes, style Discord, les deux panneaux de côté ajustables (largeur retenue sur chaque ordinateur) :

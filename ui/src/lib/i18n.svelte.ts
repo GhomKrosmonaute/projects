@@ -1,5 +1,10 @@
 const en = {
   home: "Home",
+  computer: "Computer",
+  computerHelp: "Agents outside of any project, started in your own folder: diagnose or repair the system, sort downloaded files, ask anything.",
+  conversations: "Conversations",
+  computerTrustTitle: "Let agents work on this computer?",
+  computerTrustText: "Here they start in your own folder and never ask for permission: they can read, change, delete and run anything your account can, without a Git history to go back to.",
   homeTitle: "What are we working on?",
   search: "Find a project",
   openFolder: "Open a folder",
@@ -355,6 +360,11 @@ const en = {
 };
 const fr: typeof en = {
   home: "Accueil",
+  computer: "Ordinateur",
+  computerHelp: "Des agents hors de tout projet, lancés dans votre dossier personnel : diagnostiquer ou réparer le système, trier des fichiers téléchargés, poser une question.",
+  conversations: "Conversations",
+  computerTrustTitle: "Laisser les agents travailler sur cet ordinateur ?",
+  computerTrustText: "Ils démarrent ici dans votre dossier personnel et ne demandent jamais de permission : ils peuvent lire, modifier, supprimer et exécuter tout ce que votre compte permet, sans historique Git pour revenir en arrière.",
   homeTitle: "On continue sur quoi ?",
   search: "Rechercher un projet",
   openFolder: "Ouvrir un dossier",

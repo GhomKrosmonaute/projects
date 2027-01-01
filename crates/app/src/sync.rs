@@ -2,7 +2,7 @@
 
 use crate::agents::Agents;
 use crate::commands::with_db;
-use anyhow::Result;
+use anyhow::{Result, anyhow};
 use ghom_core::project::{self, Project};
 use ghom_core::settings::Settings;
 use ghom_core::store::Entry;
@@ -10,11 +10,16 @@ use ghom_core::sync::{self, BEAT_MS, Machine, Owner, Shared, SharedConversation,
 use ghom_core::{git, theme};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 
 /// The drive brings the other computers' changes some seconds later anyway.
 const PULL: Duration = Duration::from_secs(10);
+const TICK: Duration = Duration::from_millis(500);
 /// How often a running conversation is written, at most.
 const PUSH: Duration = Duration::from_secs(5);
 
@@ -74,8 +79,16 @@ pub struct Link {
     beat: Instant,
 }
 
+enum Step {
+    Tick { changed: bool },
+    Release,
+}
+
 pub enum Tick {
+    /// Nothing was written yet.
     Keep,
+    /// The shared folder is up to date.
+    Done,
     /// Another machine asked to continue it.
     Leave(Machine),
 }
@@ -127,12 +140,76 @@ impl Link {
             self.beat = Instant::now();
         }
         self.pushed = Instant::now();
-        Ok(Tick::Keep)
+        Ok(Tick::Done)
     }
 
     /// Stopped here: free for the other computers.
     pub fn release(&self, app: &AppHandle, id: &str) -> Result<()> {
         self.write(app, id, false)
+    }
+}
+
+/// Keeps the shared copy of a running conversation up to date from its own thread.
+pub struct Follower {
+    changed: Arc<AtomicBool>,
+    asked: Receiver<Machine>,
+    /// Dropped to end the thread.
+    stop: Sender<()>,
+    thread: JoinHandle<Result<()>>,
+}
+
+impl Follower {
+    pub fn of(app: &AppHandle, entry: &Entry) -> Self {
+        let (app, entry) = (app.clone(), entry.clone());
+        Self::start(move || {
+            let mut link = Link::of(&entry)?;
+            Some(move |step| match step {
+                Step::Tick { changed } => link.tick(&app, &entry.id, changed),
+                Step::Release => link.release(&app, &entry.id).map(|()| Tick::Keep),
+            })
+        })
+    }
+
+    fn start<L: FnMut(Step) -> Result<Tick>>(open: impl FnOnce() -> Option<L> + Send + 'static) -> Self {
+        let changed = Arc::new(AtomicBool::new(true));
+        let (ask, asked) = channel();
+        let (stop, stopped) = channel::<()>();
+        let changed2 = changed.clone();
+        let thread = std::thread::spawn(move || {
+            let Some(mut link) = open() else { return Ok(()) };
+            loop {
+                let new = changed2.swap(false, Ordering::AcqRel);
+                match link(Step::Tick { changed: new }) {
+                    Ok(Tick::Done) => {}
+                    Ok(Tick::Leave(by)) => {
+                        let _ = ask.send(by);
+                    }
+                    // Too early, or an unreachable drive: the next tick tries again.
+                    Ok(Tick::Keep) | Err(_) => {
+                        changed2.fetch_or(new, Ordering::AcqRel);
+                    }
+                }
+                if stopped.recv_timeout(TICK) != Err(RecvTimeoutError::Timeout) {
+                    return link(Step::Release).map(|_| ());
+                }
+            }
+        });
+        Self { changed, asked, stop, thread }
+    }
+
+    pub fn changed(&self) {
+        self.changed.store(true, Ordering::Release);
+    }
+
+    /// The other computer that wants to continue it.
+    pub fn asked_by(&self) -> Option<Machine> {
+        self.asked.try_recv().ok()
+    }
+
+    /// Waits for the drive, so that a later launch never finds an older state written after its own.
+    pub fn release(self) -> Result<()> {
+        drop(self.stop);
+        self.thread.join().unwrap_or_else(|_| Err(anyhow!("the shared folder could not be updated")))
     }
 }
 
@@ -241,5 +318,41 @@ pub fn watch(app: AppHandle) {
         if pull(&app).unwrap_or(false) {
             let _ = app.emit("shared", ());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slow_drive_never_blocks_the_conversation() {
+        let (log, seen) = channel();
+        let follower = Follower::start(move || {
+            let mut ticks = 0;
+            Some(move |step| {
+                std::thread::sleep(Duration::from_millis(400));
+                ticks += 1;
+                let _ = log.send(match step {
+                    Step::Tick { changed } => format!("{changed}"),
+                    Step::Release => "release".into(),
+                });
+                match ticks {
+                    1 => Err(anyhow!("unreachable")),
+                    2 => Ok(Tick::Done),
+                    _ => Ok(Tick::Leave(Machine { id: "b".into(), name: "b".into() })),
+                }
+            })
+        });
+        let start = Instant::now();
+        follower.changed();
+        assert!(follower.asked_by().is_none());
+        assert!(start.elapsed() < Duration::from_millis(200));
+        // What a failed tick could not write is tried again.
+        assert_eq!(seen.recv().unwrap(), "true");
+        assert_eq!(seen.recv().unwrap(), "true");
+        assert_eq!(seen.recv().unwrap(), "false");
+        follower.release().unwrap();
+        assert_eq!(seen.iter().last().unwrap(), "release");
     }
 }
