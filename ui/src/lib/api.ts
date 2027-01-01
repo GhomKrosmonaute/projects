@@ -126,17 +126,25 @@ export type AgentEvent =
   | ({ type: "state" } & AgentState)
   | { type: "switch"; agent: string; name: string; reason: "first" | "relay" | "return" }
   | { type: "skipped"; agent: string; why: string }
+  | { type: "model"; model: string | null }
   | { type: "title"; title: string }
   | { type: "error"; message: string }
   | { type: "moved"; machine: string };
 export interface AgentInfo {
   id: string;
   name: string;
+  color: string | null;
   installed: boolean;
   builtin: boolean;
   custom: boolean;
   completes: boolean;
-  completion_model: string | null;
+  low: string | null;
+  medium: string | null;
+  high: string | null;
+}
+export interface Model {
+  id: string;
+  name: string;
 }
 export interface AgentList {
   agents: AgentInfo[];
@@ -155,10 +163,19 @@ export interface AgentDef {
   };
   resume: { args: string[] } | null;
   quota: { command: string[] } | null;
-  completion: { command: string[]; model: string; timeout_secs: number } | null;
+  models: {
+    low?: string | null;
+    medium?: string | null;
+    high?: string | null;
+    others: string[];
+    list_command: string[];
+    list_pattern: string | null;
+    switch: string[];
+  };
+  headless: { command: string[]; timeout_secs: number } | null;
 }
 export interface Check {
-  what: "command" | "resume" | "history" | "quota" | "completion";
+  what: "command" | "resume" | "history" | "models" | "quota" | "completion";
   ok: boolean | null;
   detail: string;
 }
@@ -176,6 +193,13 @@ export type FileContent =
 export interface Found {
   files: string[];
   hits: { path: string; line: number; text: string }[];
+}
+
+export interface Version {
+  current: string;
+  /** False for a build started from the sources. */
+  packaged: boolean;
+  available: string | null;
 }
 
 export const api = {
@@ -223,6 +247,11 @@ export const api = {
   takeOver: (id: string) => invoke<void>("take_over", { id }),
   writeAgent: (id: string, data: string) => invoke<void>("write_agent", { id, data }),
   resizeAgent: (id: string, rows: number, cols: number) => invoke<void>("resize_agent", { id, rows, cols }),
+  setModel: (id: string, model: string | null) => invoke<void>("set_model", { id, model }),
+  stopAgent: (id: string) => invoke<void>("stop_agent", { id }),
+  agentModels: (id: string) => invoke<Model[]>("agent_models", { id }),
+  commitMessage: (project: string, worktree: string, paths: string[], agent?: string) =>
+    invoke<{ name: string; text: string }>("commit_message", { project, worktree, paths, agent }),
   closeConversation: (id: string) => invoke<void>("close_conversation", { id }),
   trusted: (project: string) => invoke<boolean>("trusted", { project }),
   trust: (project: string) => invoke<void>("trust_project", { project }),
@@ -242,9 +271,8 @@ export const api = {
   searchFiles: (worktree: string, query: string) => invoke<Found>("search_files", { worktree, query }),
   complete: (project: string, worktree: string, file: string, before: string, after: string) =>
     invoke<{ name: string; text: string }>("complete", { project, worktree, file, before, after }),
-  /** `install`: false when the system's package manager owns the application. */
-  checkUpdate: () => invoke<{ version: string; install: boolean } | null>("check_update"),
-  installUpdate: () => invoke<void>("install_update"),
+  checkUpdate: () => invoke<Version>("check_update"),
+  installUpdate: (progress: (percent: number) => void) => invoke<void>("install_update", { progress: new Channel(progress) }),
   openReleases: () => invoke<void>("open_releases"),
   cancelCompletion: () => invoke<void>("cancel_completion"),
   pickDirectory: () => open({ directory: true }),

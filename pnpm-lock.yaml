@@ -45,6 +45,9 @@ importers:
         specifier: ^6.0.0
         version: 6.0.0
     devDependencies:
+      '@fontsource-variable/rubik':
+        specifier: ^5.3.1
+        version: 5.3.1
       '@sveltejs/ts-content-mapper':
         specifier: ^0.2.2
         version: 0.2.2(svelte@5.64.0)(typescript@7.1.2)

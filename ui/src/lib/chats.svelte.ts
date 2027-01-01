@@ -10,6 +10,10 @@ export class Chat {
   name = $state("");
   now = $state<AgentState>({ state: "starting" });
   notice = $state("");
+  /** A level or a name; empty for the agent's own default. */
+  model = $state("");
+  /** Asked for during a turn, applied after it. */
+  modelNext = $state(false);
   /** The other computer that runs it now. */
   remote = $state<string | null>(null);
   takingOver = $state(false);
@@ -35,6 +39,9 @@ export const chats = {
   working: (project?: string) =>
     list.some((c) => c.now.state === "working" && (!project || c.entry.project === project)),
 };
+
+/** Its agent runs on this computer. */
+export const isLive = (c: Chat) => c.now.state !== "exited" && !c.remote;
 
 export const stateKey = (s: AgentState) => `state${s.state[0].toUpperCase()}${s.state.slice(1)}` as Key;
 

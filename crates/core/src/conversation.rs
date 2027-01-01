@@ -1,6 +1,6 @@
 //! One continuous conversation, whichever agent is currently carrying it.
 
-use crate::agent::{AgentDef, Discover, LaunchRequest, Registry, RuleEvent};
+use crate::agent::{AgentDef, Discover, LaunchRequest, Level, Registry, RuleEvent};
 use crate::handoff::{self, Message, Role};
 use crate::quota::{self, QuotaStatus};
 use crate::relay::{Action, Reason, Relay, Slot};
@@ -10,6 +10,7 @@ use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use regex::{Regex, RegexSet};
 use serde::{Deserialize, Serialize};
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -23,6 +24,8 @@ const TRUST_RETRY: Duration = Duration::from_millis(600);
 const SILENCE: Duration = Duration::from_secs(60);
 /// The same, for an agent whose transcript does not tell when a turn ends.
 const SILENCE_UNTRACKED: Duration = Duration::from_secs(3);
+/// The screen of an agent that waits for its user no longer changes.
+const SETTLED: Duration = Duration::from_millis(500);
 /// A resumed session that fails this early was refused by the agent.
 const RESUME_FAILURE: Duration = Duration::from_secs(15);
 
@@ -51,6 +54,8 @@ pub enum Update {
     /// The user started over inside the agent: what was said before no longer counts.
     Cleared,
     Exited { agent: String },
+    /// The user's choice of model is applied.
+    Model(Option<String>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -137,6 +142,9 @@ pub struct Conversation {
     closed: bool,
     out: Output,
     on_start: Option<OnStart>,
+    /// The model asked for during a turn.
+    wanted: Option<Option<String>>,
+    keys: VecDeque<String>,
 }
 
 impl Conversation {
@@ -165,6 +173,8 @@ impl Conversation {
             closed: false,
             out,
             on_start: None,
+            wanted: None,
+            keys: VecDeque::new(),
         })
     }
 
@@ -251,6 +261,8 @@ impl Conversation {
             return Ok(updates);
         }
         self.watch(&mut updates);
+        self.type_keys()?;
+        self.apply_model(&mut updates);
         while !self.closed {
             let now = Utc::now();
             match self.relay.next(now) {
@@ -283,9 +295,75 @@ impl Conversation {
         &self.reg.agents[&self.relay.slots[slot].agent]
     }
 
+    /// The model of a slot, as its agent calls it. A slot without a choice takes the level of the first one that
+    /// has a choice: the agent that takes over works with an equivalent model.
+    fn model(&self, slot: usize) -> Option<String> {
+        let own = self.relay.slots[slot].model.as_deref();
+        let first = || self.relay.slots.iter().enumerate().find_map(|(i, s)| Some((i, s.model.as_deref()?)));
+        let level = || first().and_then(|(i, m)| self.def(i).level_of(m)).map(Level::name);
+        self.def(slot).model(own.or_else(level))
+    }
+
+    /// What the user chose for the agent that runs: a level, a name, or nothing.
+    pub fn chosen_model(&self) -> Option<String> {
+        let slot = self.relay.active().unwrap_or(0);
+        let model = self.relay.slots[slot].model.clone();
+        model.or_else(|| {
+            let name = self.model(slot)?;
+            self.def(slot).level_of(&name).map(|l| l.name().into())
+        })
+    }
+
+    /// Applies at the end of the current turn. A level is kept by the agents that take over.
+    pub fn set_model(&mut self, wanted: Option<String>) {
+        self.wanted = Some(wanted.filter(|w| !w.is_empty()));
+    }
+
+    fn apply_model(&mut self, updates: &mut Vec<Update>) {
+        let busy = self.relay.working() || self.state() == State::Trust;
+        let slot = self.relay.active().unwrap_or(0);
+        // Keys typed while the agent still draws its screen would be lost.
+        let typed = !self.def(slot).models.switch.is_empty();
+        let settled = self.live.as_ref().is_none_or(|l| l.last_output.lock().unwrap().elapsed() > SETTLED);
+        if busy || (typed && !settled) {
+            return;
+        }
+        let Some(wanted) = self.wanted.take() else { return };
+        let before = self.model(slot);
+        let level = wanted.as_deref().map(|w| self.def(slot).level_of(w));
+        if level != Some(None) {
+            let level = level.flatten().map(|l| l.name().to_owned());
+            self.relay.slots.iter_mut().for_each(|s| s.model = level.clone());
+        }
+        self.relay.slots[slot].model = wanted;
+        updates.push(Update::Model(self.chosen_model()));
+        let after = self.model(slot);
+        if before == after || self.live.is_none() {
+            return;
+        }
+        let keys = self.def(slot).models.switch.clone();
+        if let (Some(model), false) = (&after, keys.is_empty()) {
+            self.keys = keys.iter().map(|k| k.replace("{model}", model)).collect();
+            return;
+        }
+        self.stop_live();
+        // An agent does not save a session in which nothing was said.
+        if self.messages.is_empty() && self.def(slot).transcript.is_some() {
+            self.past[slot] = Past::default();
+        }
+        self.past[slot].seen = self.messages.len();
+        self.relay.stopped();
+    }
+
+    /// One sequence per step: sent together, agents take them for pasted text.
+    fn type_keys(&mut self) -> Result<()> {
+        let Some(keys) = self.keys.pop_front() else { return Ok(()) };
+        self.session().map_or(Ok(()), |s| s.write(keys.as_bytes()))
+    }
+
     fn try_start(&mut self, slot: usize, reason: Reason, updates: &mut Vec<Update>) -> Result<(), Refusal> {
         let def = self.def(slot).clone();
-        let model = self.relay.slots[slot].model.clone();
+        let model = self.model(slot);
         // An unreadable quota does not prevent a start: the limit will show up by itself.
         if let Ok(Some(q)) = quota::read(&def, model.as_deref())
             && q.exhausted
@@ -387,7 +465,7 @@ impl Conversation {
     fn watch(&mut self, updates: &mut Vec<Update>) {
         let (Some(slot), Some(mut live)) = (self.relay.active(), self.live.take()) else { return };
         let def = self.def(slot).clone();
-        let model = self.relay.slots[slot].model.clone();
+        let model = self.model(slot);
 
         let current = self.past[slot].session_id.clone();
         if let Some(Found { id, known }) = live.discovery.as_mut().and_then(Discovery::poll)
@@ -527,6 +605,7 @@ impl Conversation {
     }
 
     fn stop_live(&mut self) {
+        self.keys.clear();
         if let Some(live) = self.live.take() {
             live.shown.store(false, Ordering::Release);
         }

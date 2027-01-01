@@ -1,6 +1,7 @@
 schema = 1
 id = "claude"
 name = "Claude Code"
+color = "#f08a3c"
 
 [launch]
 command = ["claude"]
@@ -76,7 +77,13 @@ exhausted_patterns = ["You've hit your .{0,40}limit"]
 reset_pattern = 'limit · resets (?P<reset>[^\n·]+\))'
 retry_after_secs = 1800
 
-[completion]
+[models]
+# `/model` would also change the default of every new session, so there is no `switch`: the session is resumed.
+low = "haiku"
+medium = "sonnet"
+high = "opus"
+others = ["fable"]
+
+[headless]
 command = ["claude", "-p", "{prompt}", "--model", "{model}", "--no-session-persistence", "--strict-mcp-config", "--setting-sources", "", "--tools", ""]
-model = "haiku"
 timeout_secs = 12

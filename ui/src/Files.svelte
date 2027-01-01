@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from "./Icon.svelte";
   import { untrack } from "svelte";
   import { api, type FileEntry, type Found } from "./lib/api";
   import { t } from "./lib/i18n.svelte";
@@ -107,6 +108,7 @@
           onclick={() => (r.dir ? toggle(r.path) : onopen(r.path))}
         >
           <i class={{ dir: r.dir, open: opened.includes(r.path) }}></i>
+          <Icon name={r.dir ? "folder" : "file"} size={15} />
           <span class="cut">{r.name}</span>
         </button>
       {/each}
@@ -119,7 +121,6 @@
     display: flex;
     flex-direction: column;
     min-height: 0;
-    border-right: 1px solid var(--rail);
   }
   input {
     margin: 8px;
@@ -145,11 +146,17 @@
   .row {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 7px;
+  }
+  .row > :global(svg) {
+    color: #a9b1ff;
+  }
+  .row[aria-expanded] > :global(svg) {
+    color: var(--sun);
   }
   .ignored {
     color: var(--muted);
-    font-style: italic;
+    opacity: 0.75;
   }
   i {
     flex: none;

@@ -1,6 +1,10 @@
 <script lang="ts">
+  import Avatar from "./Avatar.svelte";
+  import Empty from "./Empty.svelte";
+  import Icon from "./Icon.svelte";
   import { api, type Account, type Home, type Project, type Repo, type SharedProject } from "./lib/api";
   import { t } from "./lib/i18n.svelte";
+  import { colorOf } from "./lib/looks.svelte";
 
   let { onopen, onerror, visible }: { onopen: (p: Project) => void; onerror: (e: unknown) => void; visible: boolean } =
     $props();
@@ -10,7 +14,8 @@
   let query = $state("");
   let cloning = $state<string[]>([]);
 
-  const refresh = () => api.home().then((h) => (home = h), onerror);
+  let ready = $state(false);
+  const refresh = () => api.home().then((h) => ((home = h), (ready = true)), onerror);
   function loadGithub() {
     account = null;
     api.github().then((a) => (account = a), (e) => {
@@ -98,65 +103,91 @@
   }
 </script>
 
-{#snippet row(p: Project, removable: boolean)}
-  <li>
-    <button class="row" onclick={() => open(p.path)}>
-      <span class="name cut">{p.name}</span>
-      <span class="muted cut">{p.path}</span>
-      <span class="branch muted cut">{p.branch ?? ""}</span>
-    </button>
-    {#if removable}
-      <button class="side" title={t("forget")} aria-label={`${t("forget")} : ${p.name}`} onclick={() => forget(p.path)}
-        >×</button
-      >
-    {/if}
-  </li>
+{#snippet forgetButton(p: Project)}
+  <button class="icon forget" title={t("forget")} aria-label={`${t("forget")} : ${p.name}`} onclick={() => forget(p.path)}
+    ><Icon name="close" size={14} /></button
+  >
 {/snippet}
 
 <div class="home">
+  <h1>{t("homeTitle")}</h1>
   <header>
     <!-- svelte-ignore a11y_autofocus -->
     <input type="search" placeholder={t("search")} aria-label={t("search")} bind:value={query} autofocus />
-    <button class="primary" onclick={openFolder}>{t("openFolder")}</button>
+    <button class="primary" onclick={openFolder}><Icon name="folder" />{t("openFolder")}</button>
   </header>
 
   {#if opened.length || absent.length}
     <h2>{t("opened")}</h2>
-    <ul>
-      {#each opened as p (p.path)}{@render row(p, true)}{/each}
+    <ul class="cards">
+      {#each opened as p (p.path)}
+        <li style:--tint={colorOf(p.name)}>
+          <button class="card" title={p.path} onclick={() => open(p.path)}>
+            <Avatar name={p.name} size={44} />
+            <span class="what">
+              <span class="name cut">{p.name}</span>
+              {#if p.branch}<span class="with-icon muted"><Icon name="branch" size={13} /><span class="cut">{p.branch}</span></span>{/if}
+            </span>
+          </button>
+          {@render forgetButton(p)}
+        </li>
+      {/each}
       {#each absent as p (p.remote)}
-        <li>
-          <button class="row" disabled={cloning.includes(p.remote)} onclick={() => cloneShared(p)}>
-            <span class="name cut">{p.name}</span>
-            <span class="muted cut">{p.remote}</span>
-            <span class="branch muted">{t("notCloned")}</span>
-            <span class="action">{cloning.includes(p.remote) ? t("cloning") : t("clone")}</span>
+        <li style:--tint={colorOf(p.name)}>
+          <button class="card away" title={p.remote} disabled={cloning.includes(p.remote)} onclick={() => cloneShared(p)}>
+            <Avatar name={p.name} size={44} />
+            <span class="what">
+              <span class="name cut">{p.name}</span>
+              <span class="muted">{t("notCloned")}</span>
+              <span class="action">{cloning.includes(p.remote) ? t("cloning") : t("clone")}</span>
+            </span>
           </button>
         </li>
       {/each}
     </ul>
   {/if}
 
-  <h2>{t("workspace")}</h2>
-  <div class="folders">
-    {#each home.workspaces as dir (dir)}
-      <span class="folder">
-        {dir}
-        <button
-          title={t("removeWorkspace")}
-          aria-label={`${t("removeWorkspace")} : ${dir}`}
-          onclick={() => setWorkspaces(home.workspaces.filter((w) => w !== dir))}>×</button
-        >
-      </span>
-    {/each}
-    <button class="link" onclick={addWorkspace}>{t("addWorkspace")}</button>
-  </div>
-  {#if !home.workspaces.length}<p class="muted">{t("noWorkspace")}</p>{/if}
-  <ul>
-    {#each workspace as p (p.path)}{@render row(p, false)}{/each}
-  </ul>
+  {#if home.workspaces.length}
+    <h2>{t("workspace")}</h2>
+    <div class="folders">
+      {#each home.workspaces as dir (dir)}
+        <span class="folder">
+          <Icon name="folder" size={14} />
+          {dir}
+          <button
+            class="icon"
+            title={t("removeWorkspace")}
+            aria-label={`${t("removeWorkspace")} : ${dir}`}
+            onclick={() => setWorkspaces(home.workspaces.filter((w) => w !== dir))}><Icon name="close" size={12} /></button
+          >
+        </span>
+      {/each}
+      <button class="link" onclick={addWorkspace}><Icon name="plus" size={14} />{t("addWorkspace")}</button>
+    </div>
+    <ul>
+      {#each workspace as p (p.path)}
+        <li>
+          <button class="row" onclick={() => open(p.path)}>
+            <Avatar name={p.name} />
+            <span class="name cut">{p.name}</span>
+            <span class="muted cut">{p.path}</span>
+            {#if p.branch}<span class="with-icon muted"><Icon name="branch" size={13} /><span class="cut">{p.branch}</span></span>{/if}
+          </button>
+        </li>
+      {/each}
+    </ul>
+  {:else if ready}
+    <div class="welcome">
+      <Empty text={t("noWorkspace")}>
+        <button class="primary" onclick={addWorkspace}><Icon name="plus" />{t("addWorkspace")}</button>
+      </Empty>
+    </div>
+  {/if}
 
-  <h2>GitHub</h2>
+  <h2>
+    GitHub
+    {#if account?.state === "connected" && account.own}<button class="link" onclick={logout}>{t("ghLogout")}</button>{/if}
+  </h2>
   {#if !account}
     <p class="muted">{t("loading")}</p>
   {:else if code}
@@ -164,25 +195,26 @@
       <span>{t("ghCode")}</span>
       <strong>{code}</strong>
       <button class="primary" onclick={openGithub}>{t("ghOpen")}</button>
-      <button class="link" onclick={cancelLogin}>{t("cancel")}</button>
+      <button class="quiet" onclick={cancelLogin}>{t("cancel")}</button>
       <small class="muted" role="status">{t("ghWaiting")}</small>
     </div>
   {:else if account.state === "logged_out"}
-    <p class="muted">
-      {t("ghLoggedOut")}
-      <button class="link" disabled={asking} onclick={login}>{t("ghLogin")}</button>
-    </p>
-  {:else if account.own}
-    <p><button class="link" onclick={logout}>{t("ghLogout")}</button></p>
+    <div class="login">
+      <span class="grow">{t("ghLoggedOut")}</span>
+      <button class="quiet" disabled={asking} onclick={login}>{t("ghLogin")}</button>
+    </div>
   {/if}
   <ul>
     {#each repos as r (r.full_name)}
       <li>
         <button class="row" disabled={cloning.includes(r.full_name)} onclick={() => clone(r)}>
+          <Avatar name={r.full_name.split("/")[1] ?? r.full_name} />
           <span class="name cut">{r.full_name}</span>
           <span class="muted cut">{r.description ?? ""}</span>
-          <span class="branch muted">{r.private ? t("private") : ""}</span>
-          <span class="action">{cloning.includes(r.full_name) ? t("cloning") : t("clone")}</span>
+          <span class="end">
+            {#if r.private}<span class="with-icon muted"><Icon name="lock" size={13} />{t("private")}</span>{/if}
+            <span class="action">{cloning.includes(r.full_name) ? t("cloning") : t("clone")}</span>
+          </span>
         </button>
       </li>
     {/each}
@@ -191,44 +223,43 @@
 </div>
 
 <style>
-  .login {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px 12px;
-    padding: 8px 0;
-  }
-  .login strong {
-    font: 600 20px var(--mono);
-    letter-spacing: 2px;
-    color: var(--strong);
-    user-select: text;
-  }
-  .login small {
-    flex-basis: 100%;
-  }
   .home {
     height: 100%;
     overflow-y: auto;
-    padding: 24px max(24px, calc(50% - 480px));
+    padding: 36px max(24px, calc(50% - 480px)) 40px;
+  }
+  h1 {
+    margin: 0 0 18px;
+    font-size: 28px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: var(--strong);
   }
   header {
     display: flex;
-    gap: 12px;
+    gap: 10px;
+  }
+  header > * {
+    height: 42px;
+    border-radius: 12px;
   }
   input {
     flex: 1;
     min-width: 0;
-    padding: 9px 12px;
-    border: 0;
-    border-radius: 6px;
-    background: var(--rail);
+    padding-inline: 16px;
   }
   h2 {
-    margin: 28px 0 8px;
-    font-size: 15px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 28px;
+    margin: 30px 0 8px;
+    font-size: 16px;
     font-weight: 600;
     color: var(--strong);
+  }
+  p {
+    margin: 0;
   }
   ul {
     list-style: none;
@@ -238,13 +269,50 @@
   li {
     position: relative;
   }
-  .row {
-    width: 100%;
+  .cards {
     display: grid;
-    grid-template-columns: minmax(140px, 260px) 1fr minmax(0, 160px) auto;
-    align-items: baseline;
-    gap: 16px;
-    padding: 8px 40px 8px 12px;
+    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    gap: 12px;
+  }
+  .card {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 16px;
+    border-radius: 16px;
+    background: color-mix(in srgb, var(--tint) 17%, var(--side));
+    text-align: left;
+  }
+  .card:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--tint) 28%, var(--side));
+  }
+  .away {
+    background: none;
+    box-shadow: inset 0 0 0 2px var(--line);
+  }
+  .what {
+    min-width: 0;
+    flex: 1;
+    display: grid;
+    gap: 2px;
+  }
+  .card .name {
+    font-size: 16px;
+  }
+  .card .muted {
+    color: var(--text);
+  }
+  .row {
+    display: grid;
+    grid-template-columns: auto minmax(120px, 290px) minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+    padding: 7px 12px;
+    margin-inline: -12px;
+    width: calc(100% + 24px);
+    border-radius: 10px;
     text-align: left;
   }
   .row:hover:not(:disabled) {
@@ -254,44 +322,92 @@
     color: var(--strong);
     font-weight: 500;
   }
-  .branch {
-    text-align: right;
+  .with-icon {
+    min-width: 0;
+    max-width: 260px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .end {
+    display: flex;
+    gap: 16px;
   }
   .action {
-    color: #a9b1ff;
+    color: #b3baff;
+    font-weight: 500;
   }
-  .side {
+  .forget {
     position: absolute;
     right: 8px;
-    top: 6px;
-    width: 24px;
-    height: 24px;
-    color: var(--muted);
+    top: 8px;
     opacity: 0;
   }
-  li:hover .side,
-  .side:focus-visible {
+  li:hover .forget,
+  .forget:focus-visible {
     opacity: 1;
-  }
-  .side:hover {
-    background: var(--rail);
   }
   .folders {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     gap: 8px;
     margin-bottom: 8px;
   }
   .folder {
-    padding: 3px 4px 3px 10px;
-    border-radius: 4px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 30px;
+    padding: 0 4px 0 10px;
+    border-radius: 8px;
     background: var(--side);
   }
+  .folder .icon {
+    width: 22px;
+    height: 22px;
+  }
   .link {
-    padding: 3px 6px;
-    color: #a9b1ff;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 30px;
+    padding: 0 10px;
+    color: #b3baff;
+    font-size: 14px;
+    font-weight: 500;
   }
   .link:hover {
-    text-decoration: underline;
+    background: var(--hover);
+  }
+  h2 .link {
+    margin-right: -10px;
+  }
+  .welcome {
+    margin-top: 28px;
+    padding: 20px 0;
+    border-radius: 20px;
+    background: var(--side);
+  }
+  .login {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 14px;
+    padding: 16px 20px;
+    border-radius: 16px;
+    background: var(--side);
+  }
+  .login strong {
+    font: 600 22px var(--mono);
+    letter-spacing: 2px;
+    color: var(--sun);
+    user-select: text;
+  }
+  .login small {
+    flex-basis: 100%;
+  }
+  .grow {
+    flex: 1;
   }
 </style>

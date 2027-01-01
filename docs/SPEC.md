@@ -28,7 +28,7 @@ le trousseau du système.
 
 ### Onglet projet
 
-Un onglet par projet en cours, restauré au lancement. Trois colonnes, style Discord :
+Un onglet par projet en cours, restauré au lancement. Trois colonnes, style Discord, les deux panneaux de côté ajustables (largeur retenue sur chaque ordinateur) :
 
 - **Gauche** : les worktrees, et sous chacun ses agents avec leur état (travaille, attend, quota atteint, arrêté).
 - **Centre** : sous-onglets terminal d'agent, fichier ou diff.
@@ -64,6 +64,7 @@ Les définitions fournies (`crates/core/agents/*.toml`) font référence. Forme 
 schema = 1
 id = "mon-agent"
 name = "Mon agent"
+color = "#5865f2"                 # facultatif, pour le reconnaître dans l'interface
 
 [launch]
 command = ["mon-agent"]
@@ -99,9 +100,17 @@ exhausted_patterns = ["limit reached"]
 reset_pattern = 'resets at (?P<reset>.+)'
 retry_after_secs = 1800         # si l'heure de recharge est inconnue
 
-[completion]
-command = ["mon-agent", "-p", "{prompt}", "--model", "{model}"]
-model = "modele-rapide"
+[models]                        # tout est facultatif
+low = "petit-modele"            # équivalents d'un agent à l'autre
+medium = "modele-moyen"
+high = "grand-modele"
+others = ["modele-special"]     # autres modèles à proposer
+list_command = ["mon-agent", "models"]                 # liste complète, demandée à l'agent
+list_pattern = '(?m)^(?P<id>\S+)\t(?P<name>.+)$'
+switch = ["/model {model}", "\r"]                      # touches ; sans elles, la session est reprise
+
+[headless]                      # une question, une réponse : complétion, message de commit
+command = ["mon-agent", "-p", "{prompt}", "--model", "{model}"]   # le modèle low, sauf autre choix
 timeout_secs = 10
 ```
 
@@ -119,6 +128,19 @@ Un bouton lance l'agent préféré, un menu permet d'en choisir un autre. Les ar
 
 Les agents demandent malgré tout s'ils peuvent faire confiance à un nouveau dossier. L'application pose la question
 une seule fois par projet, puis répond à leur place. Sans cet accord, la question de l'agent reste affichée.
+
+Tant qu'un agent tourne dans le worktree affiché, le bouton devient « Stopper X ». La conversation reste là, prête à
+être reprise. Le menu permet toujours de lancer un autre agent.
+
+### Modèles
+
+Un modèle se choisit par niveau (`low`, `medium`, `high`), dans la liste de l'agent, ou par son nom exact : dans les
+ordres de préférence, au lancement (niveau) et pendant la conversation.
+
+- **Relais** : l'agent suivant prend le même niveau. Un modèle sans niveau connu n'a pas d'équivalent : l'agent suivant
+  prend alors son modèle par défaut. Un modèle fixé dans l'ordre de préférence l'emporte toujours.
+- **Changement en cours de route** : appliqué à la fin du tour. L'application tape les touches de `switch` si la
+  définition en donne, sinon elle arrête l'agent et reprend sa session avec le nouveau modèle.
 
 ### Fermeture
 
@@ -145,8 +167,8 @@ et le modèle se choisit à chaque entrée.
 - Arborescence, édition, coloration, recherche, sauvegarde, et rechargement si un agent modifie le fichier.
   En cas de modifications des deux côtés, l'utilisateur choisit : rien n'est écrasé en silence.
 - Pas de serveur de langage en V1 **(défaut)**.
-- La complétion part **à chaque retour à la ligne**, et sur raccourci. Elle utilise le modèle rapide de l'agent
-  choisi en mode non interactif, et propose les lignes suivantes en texte fantôme.
+- La complétion part **à chaque retour à la ligne**, et sur raccourci. Elle utilise le modèle `low` de l'agent
+  choisi, sauf autre choix, en mode non interactif, et propose les lignes suivantes en texte fantôme.
 - Une nouvelle frappe annule la requête en cours. Une seule requête à la fois.
 - Portée de l'acceptation : **mot suivant → première ligne → tout**, avec la molette sur la suggestion ou
   `Ctrl+↓` / `Ctrl+↑`. La partie retenue est mise en évidence.
@@ -154,10 +176,18 @@ et le modèle se choisit à chaque entrée.
 - Les fichiers ignorés par git et les `.env` ne sont jamais envoyés **(défaut)**.
 - Interrupteur visible dans l'éditeur, car chaque retour à la ligne consomme du quota.
 
+### Message de commit
+
+Un bouton de l'onglet Modifications fait écrire le message par le modèle `low` de l'agent en cours, d'après les fichiers
+cochés et le style des derniers commits. Les agents de la complétion prennent la suite s'il échoue. Le contenu des
+`.env` n'est jamais envoyé. L'utilisateur relit, puis commite.
+
 ## 7. Distribution
 
 - GitHub Actions : `.deb`, `.rpm`, AppImage, `.dmg` (Intel et Apple Silicon), `.msi`.
-- Releases GitHub avec mise à jour intégrée. Les paquets deb et rpm signalent seulement la nouvelle version **(défaut)**.
+- Releases GitHub avec mise à jour intégrée. Un bouton télécharge, vérifie la signature,
+  installe et redémarre, pour tous les paquets ; deb et rpm demandent le mot de passe administrateur. Recherche au
+  démarrage, toutes les 6 heures, et à la demande dans les réglages.
 - Pas de certificats payants : avertissement à l'installation sous Windows et macOS.
 
 ## 8. Ordre de construction

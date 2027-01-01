@@ -3,7 +3,7 @@
 use crate::commands::{Answer, blocking, with_db};
 use crate::sync::{self, Link, Tick};
 use anyhow::{Context, Result};
-use ghom_core::agent::{AgentDef, Registry};
+use ghom_core::agent::{AgentDef, Level, Model, Registry};
 use ghom_core::conversation::{Config, Conversation, Saved, State, Update};
 use ghom_core::quota::QuotaStatus;
 use ghom_core::relay::Reason;
@@ -11,7 +11,7 @@ use ghom_core::session::{Output, Size};
 use ghom_core::project::Project;
 use ghom_core::settings::{Choice, Settings, Use};
 use ghom_core::store::Entry;
-use ghom_core::{completion, quota};
+use ghom_core::{completion, process, quota};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -29,6 +29,7 @@ const HANDOFF_AGE: Duration = Duration::from_secs(7 * 24 * 3600);
 enum Order {
     Input(Vec<u8>),
     Resize(Size),
+    Model(Option<String>),
     Stop,
 }
 
@@ -55,6 +56,8 @@ enum Event<'a> {
     Skipped { agent: &'a str, why: &'a str },
     Title { title: &'a str },
     Error { message: String },
+    /// A level or a name; none for the agent's own default.
+    Model { model: Option<&'a str> },
     /// Another computer continues it.
     Moved { machine: &'a str },
 }
@@ -148,6 +151,10 @@ fn run(app: AppHandle, mut conv: Conversation, mut entry: Entry, orders: Receive
                 let _ = conv.resize(size);
                 continue;
             }
+            Ok(Order::Model(model)) => {
+                conv.set_model(model);
+                continue;
+            }
             Ok(Order::Stop) | Err(RecvTimeoutError::Disconnected) => break,
             Err(RecvTimeoutError::Timeout) => {}
         }
@@ -172,7 +179,11 @@ fn run(app: AppHandle, mut conv: Conversation, mut entry: Entry, orders: Receive
                     entry.title.clear();
                     send(&ui, Event::Title { title: "" });
                 }
-                Update::Started { agent, .. } => entry.agent = agent.clone(),
+                Update::Started { agent, .. } => {
+                    entry.agent = agent.clone();
+                    send(&ui, Event::Model { model: conv.chosen_model().as_deref() });
+                }
+                Update::Model(model) => send(&ui, Event::Model { model: model.as_deref() }),
                 Update::Skipped { agent, why } => send(&ui, Event::Skipped { agent, why }),
                 _ => {}
             }
@@ -269,7 +280,8 @@ pub async fn conversations(app: AppHandle, project: PathBuf) -> Answer<Vec<Entry
 pub async fn create_conversation(app: AppHandle, project: PathBuf, worktree: PathBuf, choice: Choice) -> Answer<Entry> {
     blocking(move || {
         let mut chain = options(&registry(), &project)?;
-        chain.retain(|c| *c != choice);
+        // Without a model, it would take the chosen one and be the same entry twice.
+        chain.retain(|c| c.agent != choice.agent || (c.model.is_some() && c.model != choice.model));
         chain.insert(0, choice);
         let entry = Entry {
             id: uuid::Uuid::new_v4().to_string(),
@@ -358,6 +370,26 @@ pub fn resize_agent(agents: tauri::State<Agents>, id: String, rows: u16, cols: u
     agents.order(&id, Order::Resize(Size { rows, cols }));
 }
 
+/// Takes effect at the end of the current turn.
+#[tauri::command]
+pub fn set_model(agents: tauri::State<Agents>, id: String, model: Option<String>) {
+    agents.order(&id, Order::Model(model));
+}
+
+/// Stops the agent and keeps the conversation, which waits to be resumed.
+#[tauri::command]
+pub async fn stop_agent(app: AppHandle, id: String) -> Answer<()> {
+    blocking(move || {
+        app.state::<Agents>().stop(|i, _| i == id);
+        with_db(&app, |db| {
+            let (mut entry, saved, messages) = db.conversation(&id)?;
+            entry.ended = true;
+            db.save_conversation(&entry, &saved, messages.len(), &[])
+        })
+    })
+    .await
+}
+
 /// Stops the agent and forgets the conversation. The agent keeps its own history.
 #[tauri::command]
 pub async fn close_conversation(app: AppHandle, id: String) -> Answer<()> {
@@ -383,12 +415,16 @@ pub async fn trust_project(app: AppHandle, project: PathBuf) -> Answer<()> {
 pub struct AgentInfo {
     id: String,
     name: String,
+    color: Option<String>,
     installed: bool,
     builtin: bool,
     /// The user has a file for it.
     custom: bool,
+    /// It can answer a single question: completion, commit messages.
     completes: bool,
-    completion_model: Option<String>,
+    low: Option<String>,
+    medium: Option<String>,
+    high: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -405,15 +441,24 @@ pub async fn agents() -> Answer<AgentList> {
         let info = |d: &AgentDef| AgentInfo {
             id: d.id.clone(),
             name: d.name.clone(),
+            color: d.color.clone(),
             installed: d.installed(),
             custom: Registry::user_dir().is_some_and(|dir| Registry::is_custom(&dir, &d.id)),
             builtin: Registry::is_builtin(&d.id),
-            completes: d.completion.is_some(),
-            completion_model: d.completion.as_ref().map(|c| c.model.clone()),
+            completes: d.headless.is_some(),
+            low: d.models.low.clone(),
+            medium: d.models.medium.clone(),
+            high: d.models.high.clone(),
         };
         Ok(AgentList { agents: reg.agents.values().map(info).collect(), errors: reg.errors })
     })
     .await
+}
+
+/// Every model of an agent, for the user to choose.
+#[tauri::command]
+pub async fn agent_models(id: String) -> Answer<Vec<Model>> {
+    blocking(move || registry().get(&id)?.list_models()).await
 }
 
 #[tauri::command]
@@ -459,6 +504,21 @@ fn describe(q: &QuotaStatus) -> String {
     }
 }
 
+/// The names of the three levels must be among the models the agent lists.
+fn check_models(def: &AgentDef) -> Result<String> {
+    let listed = def.list_models()?;
+    if !def.models.list_command.is_empty() {
+        let out = process::run(&def.models.list_command, Duration::from_secs(20), process::RunOptions {
+            unset_env: &def.launch.unset_env,
+            ..Default::default()
+        })?;
+        let levels = Level::ALL.into_iter().filter_map(|l| def.model(Some(l.name())));
+        let unknown: Vec<_> = levels.filter(|m| !out.contains(m.as_str())).collect();
+        anyhow::ensure!(unknown.is_empty(), "not listed by the agent: {}", unknown.join(", "));
+    }
+    Ok(listed.into_iter().map(|m| m.id).collect::<Vec<_>>().join(", "))
+}
+
 /// Runs what a definition declares, except the agent itself.
 #[tauri::command]
 pub async fn test_agent(source: String) -> Answer<Vec<Check>> {
@@ -486,7 +546,7 @@ pub async fn test_agent(source: String) -> Answer<Vec<Check>> {
                 Err(e) => check("quota", Err(e)),
             });
             let completion = s.spawn(|| {
-                if def.completion.is_none() {
+                if def.headless.is_none() {
                     return absent("completion");
                 }
                 let reg = Registry { agents: [(def.id.clone(), def.clone())].into(), errors: vec![] };
@@ -503,6 +563,11 @@ pub async fn test_agent(source: String) -> Answer<Vec<Check>> {
                 let detail = |(_, text): (String, String)| format!("{:.1} s: {}", start.elapsed().as_secs_f32(), text.trim());
                 check("completion", answer.map(detail))
             });
+            let models = s.spawn(|| match check_models(&def) {
+                Ok(list) if list.is_empty() => absent("models"),
+                r => check("models", r),
+            });
+            checks.push(models.join().unwrap());
             checks.push(quota.join().unwrap());
             checks.push(completion.join().unwrap());
         });

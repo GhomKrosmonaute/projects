@@ -9,6 +9,8 @@ use std::time::{Duration, Instant};
 const HELP: &str = "ghom-proto agents
 ghom-proto quota [agent[:model]]
 ghom-proto complete <agent[:model],...> <file> <line>
+ghom-proto models <agent>
+ghom-proto commit-message <agent[:model],...> <worktree> <file>...
 ghom-proto relay|relay-trusted <agent[:model],...> <dir> <prompt>
     Real run: starts the first agent, simulates its exhaustion at the end of its turn,
     lets the next one take over, then simulates the recharge and returns.
@@ -55,6 +57,17 @@ fn main() -> Result<()> {
             let (before, after) = text.split_at(at);
             let (agent, out) =
                 completion::complete(&reg, &chain(agents), Path::new(file), before, after, &AtomicBool::new(false))?;
+            println!("[{agent}, {} ms]\n{out}", start.elapsed().as_millis());
+        }
+        ["models", id] => {
+            for m in reg.get(id)?.list_models()? {
+                println!("{:<32} {}", m.id, m.name);
+            }
+        }
+        ["commit-message", agents, worktree, ref paths @ ..] => {
+            let paths: Vec<_> = paths.iter().map(|p| p.to_string()).collect();
+            let start = Instant::now();
+            let (agent, out) = completion::commit_message(&reg, &chain(agents), Path::new(worktree), &paths)?;
             println!("[{agent}, {} ms]\n{out}", start.elapsed().as_millis());
         }
         [cmd @ ("relay" | "relay-trusted"), agents, dir, prompt] => {

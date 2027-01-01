@@ -62,7 +62,7 @@
       ".cm-panel.cm-search": { padding: "8px 32px 8px 10px" },
       ".cm-panel.cm-search input[type=checkbox]": { verticalAlign: "middle" },
       ".cm-textfield": { border: "0", backgroundColor: "var(--rail)", padding: "5px 8px", fontSize: "13px" },
-      ".cm-button": { border: "0", borderRadius: "4px", backgroundImage: "none", backgroundColor: "var(--line)", padding: "5px 10px", fontSize: "13px" },
+      ".cm-button": { border: "0", borderRadius: "6px", backgroundImage: "none", backgroundColor: "var(--line)", padding: "5px 10px", fontSize: "13px" },
       ".cm-searchMatch": { backgroundColor: "#f0b13266" },
       ".cm-searchMatch-selected": { backgroundColor: "#f0b132aa" },
     },
@@ -322,11 +322,17 @@
   .what {
     flex: 1;
     min-width: 0;
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
   }
-  /* Always there, so that the text below does not move when a suggestion comes. */
+  .path {
+    font-weight: 500;
+    color: var(--strong);
+  }
   small {
-    display: block;
-    min-height: 1lh;
+    flex: 0 1 auto;
+    min-width: 60px;
   }
   label {
     flex: none;
@@ -336,7 +342,7 @@
   }
   .bar .primary {
     flex: none;
-    padding: 5px 12px;
+    height: 30px;
   }
   .notice {
     background: var(--line);
@@ -349,8 +355,7 @@
     flex: 1 1 220px;
   }
   .notice button {
-    background: var(--side);
-    color: var(--text);
+    height: 30px;
   }
   p {
     padding: 0 16px;

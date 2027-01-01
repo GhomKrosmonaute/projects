@@ -1,4 +1,7 @@
 <script lang="ts">
+  import Badge from "./Badge.svelte";
+  import Icon from "./Icon.svelte";
+  import ModelPicker from "./ModelPicker.svelte";
   import type { AgentInfo, Choice } from "./lib/api";
   import { t, type Key } from "./lib/i18n.svelte";
 
@@ -29,31 +32,34 @@
 {:else}
   {#each list as c, i}
     <div class="row">
-      <span class="grow">{i + 1}. {nameOf(c.agent)}</span>
-      <input
-        value={c.model ?? ""}
-        placeholder={t("defaultModel")}
-        aria-label={`${t("model")} ${nameOf(c.agent)}`}
-        spellcheck="false"
-        onchange={(e) => {
-          const next = copy();
-          next[i].model = e.currentTarget.value.trim() || null;
-          onchange(next);
-        }}
-      />
-      <button class="quiet" disabled={i === 0} title={t("up")} aria-label={t("up")} onclick={() => move(i, -1)}>↑</button>
+      <span class="rank">{i + 1}</span>
+      <Badge agent={c.agent} name={nameOf(c.agent)} size={28} />
+      <span class="grow cut">{nameOf(c.agent)}</span>
+      <div class="model">
+        <ModelPicker
+          agent={c.agent}
+          value={c.model ?? ""}
+          label={t("modelOf", { name: nameOf(c.agent) })}
+          onchange={(model) => {
+            const next = copy();
+            next[i].model = model;
+            onchange(next);
+          }}
+        />
+      </div>
+      <button class="icon" disabled={i === 0} title={t("up")} aria-label={t("up")} onclick={() => move(i, -1)}><Icon name="up" /></button>
       <button
-        class="quiet"
+        class="icon"
         disabled={i === list.length - 1}
         title={t("down")}
         aria-label={t("down")}
-        onclick={() => move(i, 1)}>↓</button
+        onclick={() => move(i, 1)}><Icon name="down" /></button
       >
       <button
-        class="quiet"
+        class="icon"
         title={t("removeEntry")}
         aria-label={t("removeEntry")}
-        onclick={() => onchange(copy().filter((_, n) => n !== i))}>×</button
+        onclick={() => onchange(copy().filter((_, n) => n !== i))}><Icon name="close" /></button
       >
     </div>
   {/each}
@@ -79,18 +85,21 @@
   .row {
     display: flex;
     align-items: center;
-    gap: 4px;
-    min-height: 40px;
-    padding-left: 12px;
+    gap: 10px;
+    min-height: 44px;
+  }
+  .icon {
+    margin-left: -6px;
+  }
+  .rank {
+    width: 1ch;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
   }
   .grow {
     flex: 1;
   }
-  input {
-    width: 190px;
-    padding: 5px 10px;
-  }
-  select {
-    padding-block: 5px;
+  .model {
+    width: 210px;
   }
 </style>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Badge from "./Badge.svelte";
   import { api, type AgentDef, type AgentInfo, type Check } from "./lib/api";
   import { t, type Key } from "./lib/i18n.svelte";
 
@@ -28,11 +29,20 @@ skip_permissions_args = ["--yolo"]
     ["sessionArgs", (d: AgentDef) => d.launch, "session_args"],
     ["resumeArgs", (d: AgentDef) => d.resume, "args"],
     ["quotaCommand", (d: AgentDef) => d.quota, "command"],
-    ["completionCommand", (d: AgentDef) => d.completion, "command"],
+    ["headlessCommand", (d: AgentDef) => d.headless, "command"],
+    ["modelOthers", (d: AgentDef) => d.models, "others"],
+    ["modelList", (d: AgentDef) => d.models, "list_command"],
+    ["modelSwitch", (d: AgentDef) => d.models, "switch"],
   ] as [Key, (d: AgentDef) => Record<string, string[]> | null, string][];
 
   const linesOf = (d: AgentDef, get: (d: AgentDef) => Record<string, string[]> | null, field: string) =>
-    get(d)?.[field] ?? [];
+    (get(d)?.[field] ?? []).map((a) => (field === "switch" ? a.replaceAll("\r", "\\r").replaceAll("\x1b", "\\e") : a || '""'));
+  const NAMES = [
+    ["modelLow", "low"],
+    ["modelMedium", "medium"],
+    ["modelHigh", "high"],
+    ["modelPattern", "list_pattern"],
+  ] as const;
 
   async function guard(f: () => Promise<void>) {
     error = "";
@@ -62,12 +72,15 @@ skip_permissions_args = ["--yolo"]
   function setList(label: Key, get: (d: AgentDef) => Record<string, string[]> | null, field: string, text: string) {
     const d = def!;
     const list = text.split("\n").filter((l) => l.trim());
+    // An empty argument is written as in a shell, and control keys by their usual names.
+    for (const [i, l] of list.entries())
+      list[i] = field === "switch" ? l.replaceAll("\\r", "\r").replaceAll("\\e", "\x1b") : l.trim() === '""' ? "" : l;
     touched = true;
     const part = get(d);
     // An empty command turns the function off.
     if (label === "resumeArgs") d.resume = list.length ? { args: list } : null;
-    else if (label === "completionCommand" && !part) d.completion = { command: list, model: "", timeout_secs: 12 };
-    else if (label === "completionCommand" && !list.length) d.completion = null;
+    else if (label === "headlessCommand" && !part) d.headless = { command: list, timeout_secs: 12 };
+    else if (label === "headlessCommand" && !list.length) d.headless = null;
     else if (label === "quotaCommand" && !part)
       d.quota = { command: list, retry_after_secs: 1800 } as AgentDef["quota"];
     else part![field] = list;
@@ -75,6 +88,7 @@ skip_permissions_args = ["--yolo"]
 </script>
 
 <header>
+  {#if id}<Badge agent={id} name={def?.name ?? id} size={36} />{/if}
   <h1>{def?.name ?? id}</h1>
   <button
     class="quiet"
@@ -108,12 +122,19 @@ skip_permissions_args = ["--yolo"]
         ></textarea>
       </label>
     {/each}
-    {#if def.completion}
+    {#each NAMES as [label, field]}
       <label>
-        {t("completionModel")}
-        <input bind:value={def.completion.model} oninput={() => (touched = true)} spellcheck="false" />
+        {t(label)}
+        <input
+          value={def.models[field] ?? ""}
+          onchange={(e) => {
+            def!.models[field] = e.currentTarget.value.trim() || null;
+            touched = true;
+          }}
+          spellcheck="false"
+        />
       </label>
-    {/if}
+    {/each}
   </div>
 {/if}
 
@@ -168,14 +189,16 @@ skip_permissions_args = ["--yolo"]
     gap: 8px;
   }
   header {
-    justify-content: space-between;
+    gap: 12px;
+    margin: 12px 0 16px;
   }
   footer {
     margin-top: 20px;
   }
   h1 {
+    flex: 1;
     margin: 0;
-    font-size: 20px;
+    font-size: 24px;
     color: var(--strong);
   }
   .grow {
@@ -212,7 +235,7 @@ skip_permissions_args = ["--yolo"]
     display: grid;
     grid-template-columns: 16px 110px 1fr;
     gap: 8px;
-    padding: 4px 0;
+    padding: 5px 0;
   }
   .detail {
     overflow-wrap: anywhere;
@@ -220,7 +243,7 @@ skip_permissions_args = ["--yolo"]
     user-select: text;
   }
   .good {
-    color: #7bd89f;
+    color: #6fe0a3;
   }
   .bad {
     color: var(--danger);

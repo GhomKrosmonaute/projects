@@ -1,7 +1,8 @@
 <script lang="ts">
+  import Empty from "./Empty.svelte";
   import type { Commit, Worktree } from "./lib/api";
   import type { Action } from "./lib/actions";
-  import { date, t } from "./lib/i18n.svelte";
+  import { ago, date, t } from "./lib/i18n.svelte";
 
   let {
     commits,
@@ -23,7 +24,7 @@
 
   const W = 14;
   const H = 30;
-  const COLORS = ["#7983f5", "#3ba55d", "#e8a33d", "#eb6bb0", "#45b8d8", "#b48bf2", "#e5735c"];
+  const COLORS = ["#7c87ff", "#3cc47c", "#ffc53d", "#ee6fb5", "#4cc3e6", "#b48bf2", "#f5805f"];
   const x = (lane: number) => 10 + lane * W;
   const color = (lane: number) => COLORS[lane % COLORS.length];
   // From the top edge to the dot, or from the dot to the bottom edge.
@@ -45,7 +46,7 @@
     // From the keyboard, there is no pointer position.
     const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
     menu = {
-      x: Math.min(e.clientX || box.left, innerWidth - 270),
+      x: Math.min(e.clientX || box.left, innerWidth - 332),
       y: Math.min(e.clientY || box.bottom, innerHeight - items.length * 34 - 16),
       items,
     };
@@ -76,15 +77,16 @@
         <circle cx={x(c.lane)} cy={H / 2} r="4" fill={c.hash === head ? "#fff" : color(c.lane)} />
       </svg>
       {#each c.refs.slice(0, 3) as r}
-        <span class={["ref", "cut", r.kind, r.kind === "branch" && checkedOut.has(r.name) && "out"]}>{r.name}</span>
+        <span class={["ref", "cut", r.kind, r.name.length < 9 && "short", r.kind === "branch" && checkedOut.has(r.name) && "out"]}>{r.name}</span>
       {/each}
       {#if c.refs.length > 3}<span class="ref">+{c.refs.length - 3}</span>{/if}
       <span class="subject cut">{c.subject}</span>
+      <small>{ago(c.time)}</small>
     </button>
   {:else}
-    <p class="muted">{t("noCommits")}</p>
+    <Empty icon="commit" text={t("noCommits")} />
   {/each}
-  {#if more}<button class="quiet" onclick={onmore}>{t("more")}</button>{/if}
+  {#if more}<button class="quiet more" onclick={onmore}>{t("more")}</button>{/if}
 </div>
 
 {#if menu}
@@ -97,6 +99,7 @@
   .graph {
     flex: 1;
     overflow: hidden auto;
+    container-type: inline-size;
   }
   .commit {
     width: 100%;
@@ -126,35 +129,52 @@
     min-width: 28px;
     max-width: 130px;
     padding: 1px 6px;
-    border-radius: 4px;
+    border-radius: 6px;
     background: var(--line);
     font-size: 12px;
+    font-weight: 500;
+  }
+  .short {
+    flex-shrink: 0;
   }
   .remote {
     color: var(--muted);
   }
   .tag {
-    background: #5c4a21;
-    color: #f7dfa8;
+    background: var(--sun);
+    color: var(--ink);
   }
   .out {
     background: var(--accent);
     color: #fff;
   }
   .subject {
-    flex: 1 1 40%;
+    flex: 1 1 0;
+    min-width: 35%;
   }
-  p {
-    padding: 0 12px;
+  small {
+    flex: none;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .more {
+    margin: 10px;
+  }
+  @container (width < 340px) {
+    small {
+      display: none;
+    }
   }
   .menu {
     position: fixed;
     z-index: 1;
-    width: 260px;
+    width: max-content;
+    min-width: 220px;
+    max-width: 320px;
     padding: 6px;
-    border-radius: 6px;
-    background: #111214;
-    box-shadow: 0 8px 24px #0008;
+    border-radius: 12px;
+    background: var(--rail);
+    box-shadow: 0 8px 28px #0009;
   }
   .menu button {
     display: block;

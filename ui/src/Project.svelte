@@ -1,12 +1,16 @@
 <script lang="ts">
+  import Badge from "./Badge.svelte";
   import Changes from "./Changes.svelte";
   import CommitView from "./CommitView.svelte";
   import Confirm from "./Confirm.svelte";
   import Editor from "./Editor.svelte";
+  import Empty from "./Empty.svelte";
   import Files from "./Files.svelte";
   import Graph from "./Graph.svelte";
+  import Icon from "./Icon.svelte";
   import NewWorktree from "./NewWorktree.svelte";
   import RemoveWorktree from "./RemoveWorktree.svelte";
+  import Splitter from "./Splitter.svelte";
   import Terminal from "./Terminal.svelte";
   import { listen } from "@tauri-apps/api/event";
   import { onDestroy } from "svelte";
@@ -21,9 +25,11 @@
     type RepoState,
     type Worktree,
   } from "./lib/api";
-  import { Chat, chats, stateKey } from "./lib/chats.svelte";
+  import { Chat, chats, isLive, stateKey } from "./lib/chats.svelte";
   import { Doc, docs } from "./lib/docs.svelte";
   import { t } from "./lib/i18n.svelte";
+  import { LEVELS, modelName } from "./lib/models.svelte";
+  import { panels } from "./lib/panels.svelte";
 
   let { project, visible, onerror }: { project: Project; visible: boolean; onerror: (e: unknown) => void } = $props();
 
@@ -35,7 +41,8 @@
   let opened = $state<Commit[]>([]);
   /** Empty: the first agent of the worktree, or else its changes. */
   let tab = $state("");
-  let showGraph = $state(true);
+  // In a narrow window, it would leave no room for the work itself.
+  let showGraph = $state(innerWidth >= 1000);
   let running = $state("");
   let creating = $state<string | null>(null);
   let removing = $state<{ worktree: Worktree; risk: Removal } | null>(null);
@@ -58,6 +65,13 @@
   let options = $state.raw<LaunchOption[]>([]);
   let question = $state.raw<Question | null>(null);
   let menu = $state<HTMLDetailsElement>();
+  /** For the agents launched from the menu; empty: as in the settings. */
+  let level = $state("");
+  let left = $state<HTMLElement>();
+  let right = $state<HTMLElement>();
+  /** The agent that runs here: the one on screen, or else the last launched. */
+  const live = $derived(here.find((c) => c.entry.id === shown && isLive(c)) ?? here.findLast(isLive));
+  const writer = $derived(live ?? here.at(-1) ?? options[0]);
   /** Waits for the worktree being created. */
   let pending: Choice | null = null;
   let refusedTrust = false;
@@ -142,6 +156,14 @@
       };
     }, false);
   }
+  /** The conversation stays, ready to be resumed. */
+  function stop(chat: Chat) {
+    act(async () => {
+      await api.stopAgent(chat.entry.id);
+      chat.entry.ended = true;
+      chat.now = { state: "exited" };
+    }, false);
+  }
   function show(chat: Chat) {
     selected = chat.entry.worktree;
     tab = chat.entry.id;
@@ -181,8 +203,9 @@
   }
 
   let tabBar: HTMLDivElement;
+  let tabRoom = $state(0);
   $effect(() => {
-    if (shown && visible) tabBar.querySelector(".on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (shown && visible && tabRoom) tabBar.querySelector(".on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   });
 
   let tick = $state(0);
@@ -292,18 +315,19 @@
   }
 </script>
 
-<div class={["project", showGraph && "with-graph"]}>
-  <aside>
+<div class={["project", showGraph && "with-graph"]} style:--left={panels.css("left")} style:--right={panels.css("right")}>
+  <aside class="left" bind:this={left}>
     <h2>{t("worktrees")}</h2>
     {#each repo.worktrees as w, i (w.path)}
       <div class={["item", w === current && "on"]}>
         <button class="name" disabled={w.missing} title={w.path} onclick={() => (selected = w.path)}>
+          <Icon name="branch" />
           <span class="cut">{w.branch ?? `${w.head.slice(0, 7)} (${t("detached")})`}</span>
           {#if w.missing}<small>{t("missing")}</small>{/if}
         </button>
         {#if i > 0}
-          <button class="x" title={t("remove")} aria-label={`${t("remove")} ${w.branch ?? w.path}`} onclick={() => askRemoval(w)}
-            >×</button
+          <button class="icon" title={t("remove")} aria-label={`${t("remove")} ${w.branch ?? w.path}`} onclick={() => askRemoval(w)}
+            ><Icon name="close" size={14} /></button
           >
         {/if}
       </div>
@@ -313,50 +337,54 @@
           title={`${c.name}: ${t(stateKey(c.now))}\n${c.title || t("newConversation")}`}
           onclick={() => show(c)}
         >
-          <i class={c.now.state}></i>
-          <span class="cut">{c.title || c.name}</span>
-          <small>{t(stateKey(c.now))}</small>
+          <Badge agent={c.agent} name={c.name} state={c.now.state} />
+          <span class="what">
+            <span class="cut">{c.title || t("newConversation")}</span>
+            <small class="cut">{c.name}, {t(stateKey(c.now))}</small>
+          </span>
         </button>
       {/each}
     {/each}
     <button class="quiet add" onclick={() => (creating = current?.branch ?? current?.head ?? "HEAD")}
-      >+ {t("newWorktree")}</button
+      ><Icon name="plus" />{t("newWorktree")}</button
     >
   </aside>
+  <Splitter side="left" panel={left} />
 
   <section>
     <div class="top">
-      <div class="tabs" bind:this={tabBar} onwheel={(e) => (tabBar.scrollLeft += e.deltaY)}>
+      <div class="tabs" bind:this={tabBar} bind:clientWidth={tabRoom} onwheel={(e) => (tabBar.scrollLeft += e.deltaY)}>
         {#each here as c (c.entry.id)}
           <div class={["tab", shown === c.entry.id && "on"]}>
-            <button class="cut" title={c.title} onclick={() => (tab = c.entry.id)}>
-              <i class={c.now.state}></i>
-              {c.name}
+            <button class="label" title={c.title} onclick={() => (tab = c.entry.id)}>
+              <Badge agent={c.agent} name={c.name} state={c.now.state} size={18} /><span class="cut">{c.name}</span>
             </button>
-            <button class="x" title={t("closeAgent")} aria-label={`${t("closeAgent")} ${c.name}`} onclick={() => closeChat(c)}
-              >×</button
+            <button class="icon" title={t("closeAgent")} aria-label={`${t("closeAgent")} ${c.name}`} onclick={() => closeChat(c)}
+              ><Icon name="close" size={14} /></button
             >
           </div>
         {/each}
         <button class={["tab", shown === "changes" && "on"]} onclick={() => (tab = "changes")}>
-          {t("changes")}
+          <Icon name="changes" />{t("changes")}
           {#if repo.status?.changes.length}<span class="count">{repo.status.changes.length}</span>{/if}
         </button>
-        <button class={["tab", shown === "files" && "on"]} onclick={() => (tab = "files")}>{t("files")}</button>
+        <button class={["tab", shown === "files" && "on"]} onclick={() => (tab = "files")}><Icon name="folder" />{t("files")}</button>
         {#each files.filter((d) => d.worktree === current?.path) as d (d.id)}
           <div class={["tab", shown === d.id && "on"]}>
-            <button class="cut" title={d.path} onclick={() => (tab = d.id)}>
-              {#if d.dirty}<i class="dirty" title={t("unsavedTitle")}></i>{/if}
-              {d.name}
+            <button class="label" title={d.path} onclick={() => (tab = d.id)}>
+              {#if d.dirty}<i class="dirty" title={t("unsavedTitle")}></i>{:else}<Icon name="file" />{/if}
+              <span class="cut">{d.name}</span>
             </button>
-            <button class="x" title={t("close")} aria-label={`${t("close")} ${d.name}`} onclick={() => closeFile(d)}>×</button>
+            <button class="icon" title={t("close")} aria-label={`${t("close")} ${d.name}`} onclick={() => closeFile(d)}><Icon name="close" size={14} /></button>
           </div>
         {/each}
         {#each opened as c (c.hash)}
           <div class={["tab", shown === c.hash && "on"]}>
-            <button class="cut" title={c.subject} onclick={() => (tab = c.hash)}>{c.subject}</button>
-            <button class="x" title={t("close")} aria-label={`${t("close")} ${c.subject}`} onclick={() => close(c.hash)}
-              >×</button
+            <button class="label" title={c.subject} onclick={() => (tab = c.hash)}>
+              <Icon name="commit" /><span class="cut">{c.subject}</span>
+            </button>
+            <button class="icon" title={t("close")} aria-label={`${t("close")} ${c.subject}`} onclick={() => close(c.hash)}
+              ><Icon name="close" size={14} /></button
             >
           </div>
         {/each}
@@ -364,14 +392,23 @@
       <div class="side">
         {#if options.length}
           <div class="launch">
-            <button class="primary" onclick={() => launch(options[0])}>{t("launch")} {options[0].name}</button>
+            {#if live}
+              <button class="primary stop" title={`${t("stopAgent")} ${live.name}`} onclick={() => stop(live)}><Icon name="stop" size={14} /><span>{t("stopAgent")} {live.name}</span></button>
+            {:else}
+              <button class="primary" title={`${t("launch")} ${options[0].name}`} onclick={() => launch(options[0])}><Icon name="play" size={14} /><span>{t("launch")} {options[0].name}</span></button>
+            {/if}
             <details bind:this={menu} onfocusout={(e) => {
               if (!e.currentTarget.contains(e.relatedTarget as Node)) e.currentTarget.open = false;
             }}>
-              <summary class="primary" title={t("launchOther")} aria-label={t("launchOther")}>▾</summary>
+              <summary class={["primary", live && "stop"]} title={t("launchOther")} aria-label={t("launchOther")}><Icon name="chevron" /></summary>
               <div class="menu">
+                <div class="levels" role="group" aria-label={t("level")}>
+                  {#each ["", ...LEVELS] as l}
+                    <button aria-pressed={level === l} onclick={() => (level = l)}>{l ? modelName(l) : t("levelDefault")}</button>
+                  {/each}
+                </div>
                 {#each options as o}
-                  <button onclick={() => launch(o)}>{o.name} {#if o.model}<small class="muted">{o.model}</small>{/if}</button>
+                  <button onclick={() => launch(level ? { agent: o.agent, model: level } : o)}><Badge agent={o.agent} name={o.name} />{o.name} {#if level || o.model}<small class="muted">{modelName(level || o.model!)}</small>{/if}</button>
                 {/each}
               </div>
             </details>
@@ -379,7 +416,9 @@
         {:else}
           <small class="muted">{t("noAgent")}</small>
         {/if}
-        {#if !showGraph}<button class="quiet" onclick={() => (showGraph = true)}>{t("showGraph")}</button>{/if}
+        {#if !showGraph}
+          <button class="icon" title={t("showGraph")} aria-label={t("showGraph")} onclick={() => (showGraph = true)}><Icon name="panel" /></button>
+        {/if}
       </div>
     </div>
     <div class="views">
@@ -387,7 +426,7 @@
         {#if repo.status && current}
           <!-- A message or a selection belongs to one worktree. -->
           {#key current.path}
-            <Changes worktree={current.path} status={repo.status} {tick} {act} onopen={edit} {onerror} />
+            <Changes project={project.path} {writer} worktree={current.path} status={repo.status} {tick} {act} onopen={edit} {onerror} />
           {/key}
         {/if}
       </div>
@@ -406,7 +445,7 @@
           {/key}
         {/if}
         <div class="open">
-          {#if !shownFile}<p class="muted">{t("pickToEdit")}</p>{/if}
+          {#if !shownFile}<Empty icon="edit" text={t("pickToEdit")} />{/if}
           {#each files as d (d.id)}
             <Editor doc={d} shown={visible && d === shownFile} {tick} {onerror} />
           {/each}
@@ -429,19 +468,20 @@
   </section>
 
   {#if showGraph}
-    <aside class="right">
+    <Splitter side="right" panel={right} />
+    <aside class="right" bind:this={right}>
       <div class="bar">
-        <button class="quiet" disabled={!!running} onclick={() => network("fetch")}>{t("fetch")}</button>
+        <button class="quiet" disabled={!!running} onclick={() => network("fetch")}><Icon name="fetch" />{t("fetch")}</button>
         <button class="quiet" disabled={!!running || !repo.status?.upstream} onclick={() => network("pull")}>
-          {t("pull")}
+          <Icon name="pull" />{t("pull")}
           {#if repo.status?.behind}<span class="count">{repo.status.behind}</span>{/if}
         </button>
         <button class="quiet" disabled={!!running || !current?.branch} onclick={() => network("push")}>
-          {t("push")}
+          <Icon name="push" />{t("push")}
           {#if repo.status?.ahead}<span class="count">{repo.status.ahead}</span>{/if}
         </button>
-        <button class="quiet end" title={t("hideGraph")} aria-label={t("hideGraph")} onclick={() => (showGraph = false)}
-          >»</button
+        <button class="icon end" title={t("hideGraph")} aria-label={t("hideGraph")} onclick={() => (showGraph = false)}
+          ><Icon name="panel" /></button
         >
       </div>
       <Graph
@@ -471,34 +511,51 @@
   .project {
     height: 100%;
     display: grid;
-    grid-template-columns: 220px minmax(0, 1fr);
+    grid-template-columns: min(var(--left, 240px), 35%) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
   }
   .with-graph {
-    grid-template-columns: 220px minmax(0, 1fr) clamp(260px, 32vw, 460px);
+    /* A narrower window takes from the panels, not from the work. */
+    grid-template-columns:
+      min(var(--left, 240px), 35%) minmax(0, 1fr)
+      clamp(170px, var(--right, clamp(270px, 32vw, 480px)), 100% - min(var(--left, 240px), 35%) - 290px);
   }
   aside {
     overflow-y: auto;
-    padding: 12px 8px;
+    padding: 12px 10px;
     background: var(--side);
   }
+  .left {
+    grid-area: 1 / 1;
+  }
+  section {
+    grid-area: 1 / 2;
+  }
   .right {
+    grid-area: 1 / 3;
     display: flex;
     flex-direction: column;
     overflow: hidden;
     padding: 0;
   }
   .bar,
-  .tabs {
+  .top {
     flex: none;
     display: flex;
     align-items: center;
-    height: 42px;
-    padding: 0 8px;
-    border-bottom: 1px solid var(--rail);
+    height: 48px;
+  }
+  .bar {
+    gap: 6px;
+    padding: 0 10px;
+  }
+  .bar .quiet,
+  .side .primary {
+    height: 30px;
+    padding: 0 10px;
   }
   .end {
     margin-left: auto;
-    white-space: nowrap;
   }
   h2 {
     margin: 4px 8px 8px;
@@ -510,7 +567,8 @@
   .tab {
     display: flex;
     align-items: center;
-    border-radius: 4px;
+    height: 34px;
+    border-radius: 10px;
     color: var(--muted);
   }
   .item:hover,
@@ -523,111 +581,155 @@
     background: var(--line);
     color: var(--strong);
   }
+  .item:not(:first-of-type) {
+    margin-top: 4px;
+  }
   .name {
     flex: 1;
     min-width: 0;
+    height: 100%;
     display: flex;
-    justify-content: space-between;
+    align-items: center;
     gap: 8px;
-    padding: 7px 10px;
+    padding: 0 8px 0 10px;
     text-align: left;
   }
-  .x {
-    flex: none;
+  .name .cut {
+    flex: 1;
+  }
+  .item .icon,
+  .tab .icon {
     width: 22px;
     height: 22px;
-    margin-right: 4px;
-    line-height: 1;
+    margin-right: 6px;
+    border-radius: 6px;
   }
-  .item .x {
+  /* Takes its room only when it shows: names are long. */
+  .item .icon {
+    position: absolute;
+    right: 0;
     opacity: 0;
   }
-  .item:hover .x,
-  .x:focus-visible {
-    opacity: 1;
+  .item {
+    position: relative;
   }
-  .x:hover {
-    background: var(--rail);
+  .item:hover .icon,
+  .item .icon:focus-visible {
+    opacity: 1;
+    background: var(--hover);
+  }
+  .item:hover .name:not(:last-child) {
+    padding-right: 34px;
   }
   .add {
     width: 100%;
-    margin-top: 4px;
-    text-align: left;
+    margin-top: 12px;
   }
   .agent {
     width: 100%;
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 5px 10px 5px 20px;
-    color: var(--muted);
+    gap: 10px;
+    margin-top: 2px;
+    padding: 5px 10px 5px 18px;
+    border-radius: 10px;
+    color: var(--text);
     text-align: left;
-  }
-  .agent .cut {
-    flex: 1;
   }
   .agent:hover {
     background: var(--hover);
+    --behind: var(--hover);
   }
   .agent.on {
+    background: var(--hover);
+    --behind: var(--hover);
     color: var(--strong);
+  }
+  .what {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    line-height: 1.3;
+  }
+  .what small {
+    color: var(--muted);
   }
   small {
     flex: none;
-  }
-  i {
-    flex: none;
-    display: inline-block;
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--muted);
-  }
-  i.working {
-    background: #4fb477;
-  }
-  i.idle {
-    background: var(--accent);
-  }
-  i.trust,
-  i.waiting {
-    background: #f0b232;
-  }
-  i.exited {
-    background: none;
-    box-shadow: inset 0 0 0 2px var(--muted);
+    font-size: 12px;
   }
   .top {
-    flex: none;
-    display: flex;
-    height: 42px;
-    border-bottom: 1px solid var(--rail);
+    position: relative;
+    z-index: 5;
+    gap: 8px;
+    padding-right: 10px;
+    container-type: inline-size;
   }
-  .top .tabs {
+  /* The tabs need the room more than the agent's name. */
+  @container (width < 460px) {
+    .launch > .primary span {
+      display: none;
+    }
+  }
+  .tabs {
     flex: 1;
     min-width: 0;
-    border: 0;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    overflow-x: auto;
+    scroll-padding-inline: 28px;
+    padding: 0 28px 0 10px;
+    scrollbar-width: none;
+    /* Tabs fade out where more of them wait. */
+    mask: linear-gradient(90deg, #0000, #000 10px calc(100% - 28px), #0000);
+  }
+  .tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .tab {
+    flex: none;
+    max-width: 210px;
+    --behind: var(--main);
+  }
+  .tab:hover {
+    --behind: var(--hover);
+  }
+  .tab.on {
+    --behind: var(--line);
+  }
+  button.tab {
+    gap: 7px;
+    padding: 0 12px 0 10px;
+  }
+  .label {
+    min-width: 0;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 5px 0 10px;
   }
   .side {
     flex: none;
     display: flex;
     align-items: center;
-    gap: 4px;
-    padding: 0 8px;
+    gap: 6px;
   }
   .launch {
     display: flex;
     position: relative;
   }
   .launch > .primary {
-    padding: 5px 12px;
-    border-radius: 4px 0 0 4px;
+    border-radius: 8px 0 0 8px;
   }
-  summary.primary {
+  .side summary.primary {
     list-style: none;
+    width: 30px;
     margin-left: 1px;
-    padding: 5px 8px;
-    border-radius: 0 4px 4px 0;
+    padding: 0;
+    border-radius: 0 8px 8px 0;
     cursor: pointer;
   }
   .menu {
@@ -635,20 +737,54 @@
     top: 100%;
     right: 0;
     z-index: 5;
-    min-width: 180px;
-    margin-top: 4px;
+    min-width: 220px;
+    margin-top: 6px;
     padding: 6px;
-    border-radius: 6px;
+    border-radius: 12px;
     background: var(--rail);
-    box-shadow: 0 4px 16px #0008;
+    box-shadow: 0 8px 28px #0009;
+    --behind: var(--rail);
+  }
+  .stop {
+    background: var(--line);
+    color: var(--strong);
+  }
+  .stop:hover {
+    background: var(--hover);
+  }
+  .menu .levels {
+    display: flex;
+    gap: 2px;
+    margin-bottom: 6px;
+    padding: 3px;
+    border-radius: 9px;
+    background: var(--side);
+  }
+  .menu .levels button {
+    flex: 1;
+    justify-content: center;
+    padding: 4px 8px;
+    border-radius: 7px;
+    color: var(--muted);
+  }
+  .menu .levels button[aria-pressed="true"] {
+    background: var(--line);
+    color: var(--strong);
   }
   .menu button {
     width: 100%;
-    padding: 6px 10px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 10px;
     text-align: left;
+    white-space: nowrap;
   }
   .menu button:hover {
     background: var(--hover);
+  }
+  .menu small {
+    margin-left: auto;
   }
   .views {
     flex: 1;
@@ -660,32 +796,16 @@
     display: flex;
     flex-direction: column;
   }
-  .tabs {
-    gap: 4px;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-  .tabs::-webkit-scrollbar {
-    display: none;
-  }
-  .tab {
-    flex: none;
-    max-width: 200px;
-  }
-  button.tab,
-  .tab button.cut {
-    padding: 5px 10px;
-  }
-  button.tab {
-    flex: none;
-    gap: 6px;
-  }
   .count {
-    padding: 0 6px;
-    border-radius: 8px;
-    background: var(--accent);
-    color: #fff;
+    min-width: 18px;
+    padding: 0 5px;
+    border-radius: 9px;
+    background: var(--sun);
+    color: var(--ink);
     font-size: 12px;
+    font-weight: 600;
+    line-height: 18px;
+    text-align: center;
   }
   .view {
     height: 100%;
@@ -700,10 +820,12 @@
   .open {
     min-height: 0;
   }
-  .open p {
-    padding: 0 16px;
-  }
   i.dirty {
-    background: var(--strong);
+    flex: none;
+    width: 8px;
+    height: 8px;
+    margin: 0 4px;
+    border-radius: 50%;
+    background: var(--sun);
   }
 </style>

@@ -2,8 +2,9 @@
   import { FitAddon } from "@xterm/addon-fit";
   import { Terminal } from "@xterm/xterm";
   import "@xterm/xterm/css/xterm.css";
+  import ModelPicker from "./ModelPicker.svelte";
   import { api, type AgentEvent, type Message } from "./lib/api";
-  import { type Chat, notify } from "./lib/chats.svelte";
+  import { type Chat, isLive, notify } from "./lib/chats.svelte";
   import { t, time } from "./lib/i18n.svelte";
 
   let { chat, shown, onerror }: { chat: Chat; shown: boolean; onerror: (e: unknown) => void } = $props();
@@ -15,13 +16,13 @@
     fontSize: 13,
     scrollback: 10000,
     theme: {
-      background: "#1e1f22",
-      foreground: "#dbdee1",
-      cursor: "#dbdee1",
+      background: "#181930",
+      foreground: "#dfe1f4",
+      cursor: "#dfe1f4",
       selectionBackground: "#5865f280",
-      scrollbarSliderBackground: "#3f4147",
-      scrollbarSliderHoverBackground: "#4e5058",
-      scrollbarSliderActiveBackground: "#4e5058",
+      scrollbarSliderBackground: "#3b3e68",
+      scrollbarSliderHoverBackground: "#50548a",
+      scrollbarSliderActiveBackground: "#50548a",
     },
   });
   const fit = new FitAddon();
@@ -39,6 +40,7 @@
   function receive(m: ArrayBuffer | AgentEvent) {
     if (m instanceof ArrayBuffer) return term.write(new Uint8Array(m));
     if (m.type === "title") chat.title = m.title;
+    else if (m.type === "model") [chat.model, chat.modelNext] = [m.model ?? "", false];
     else if (m.type === "error") onerror(m.message);
     else if (m.type === "skipped") chat.notice = t("skippedAgent", { name: m.agent, why: m.why });
     else if (m.type === "moved") {
@@ -146,6 +148,12 @@
     };
   }
 
+  function setModel(model: string | null) {
+    [chat.model, chat.modelNext] = [model ?? "", chat.now.state === "working"];
+    api.setModel(id, model).catch(onerror);
+    term.focus();
+  }
+
   $effect(() => {
     if (shown) term.focus();
   });
@@ -175,6 +183,14 @@
     </p>
   {/if}
   <div class={["term", chat.remote && "away"]} {@attach mount}></div>
+  {#if isLive(chat)}
+    <footer>
+      {#if chat.modelNext}<small>{t("modelNext")}</small>{/if}
+      <div class="model">
+        <ModelPicker agent={chat.agent} value={chat.model} label={t("modelOf", { name: chat.name })} onchange={setModel} />
+      </div>
+    </footer>
+  {/if}
 </div>
 
 <style>
@@ -196,6 +212,21 @@
     margin: 8px 0 8px 10px;
     overflow: hidden;
   }
+  footer {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 12px;
+    padding: 0 10px 8px;
+  }
+  footer small {
+    color: var(--muted);
+  }
+  .model {
+    width: 230px;
+    --rail: var(--side);
+  }
   .away {
     display: none;
   }
@@ -204,7 +235,7 @@
     min-height: 0;
     overflow-y: auto;
     margin: 0;
-    padding: 12px;
+    padding: 16px;
     list-style: none;
     user-select: text;
   }
@@ -226,7 +257,7 @@
     justify-content: space-between;
     gap: 16px;
     margin: 0;
-    padding: 6px 8px 6px 12px;
-    background: var(--side);
+    padding: 8px 10px 8px 16px;
+    background: var(--line);
   }
 </style>

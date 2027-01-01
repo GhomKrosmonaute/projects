@@ -1,10 +1,16 @@
 <script lang="ts">
   import AgentEditor from "./AgentEditor.svelte";
+  import Badge from "./Badge.svelte";
+  import Icon from "./Icon.svelte";
   import OrderEditor from "./OrderEditor.svelte";
   import { api, type AgentList, type Choice, type Orders, type Project, type Settings } from "./lib/api";
   import { setLanguage, t } from "./lib/i18n.svelte";
+  import { looks } from "./lib/looks.svelte";
+  import { updates } from "./lib/updates.svelte";
+  import UpdateButton from "./UpdateButton.svelte";
+  import { models } from "./lib/models.svelte";
 
-  let { projects, onerror }: { projects: Project[]; onerror: (e: unknown) => void } = $props();
+  let { projects, onerror, oninstall }: { projects: Project[]; onerror: (e: unknown) => void; oninstall: () => void } = $props();
 
   let settings = $state<Settings | null>(null);
   let known = $state.raw<AgentList>({ agents: [], errors: [] });
@@ -12,7 +18,7 @@
   /** Agent being edited; an empty string for a new one. */
   let editing = $state<string | null>(null);
 
-  const load = () => api.agents().then((l) => (known = l), (e) => onerror(e));
+  const load = () => api.agents().then((l) => (looks.learn(l.agents), models.learn(l.agents), (known = l)), (e) => onerror(e));
   load();
   api.settings().then((s) => (settings = s), (e) => onerror(e));
 
@@ -77,6 +83,7 @@
       />
     {:else if settings}
       <h1>{t("settings")}</h1>
+      <section>
       <label class="line">
         {t("language")}
         <select
@@ -93,6 +100,28 @@
         </select>
       </label>
 
+      </section>
+      <section>
+      <h2>{t("updates")}</h2>
+      <p role="status">
+          {#if updates.version}
+            {t("versionNow", { version: updates.version.current })}
+            {t(!updates.version.packaged ? "updateSource" : updates.version.available ? "updateReady" : "updateNone", { version: updates.version.available ?? "" })}
+          {:else if !updates.checking}
+            {t("updateUnknown")}
+          {/if}
+      </p>
+      <div class="choices">
+        {#if updates.version?.available}
+          <UpdateButton {oninstall} />
+          <button class="quiet" onclick={() => api.openReleases().catch(onerror)}>{t("openReleases")}</button>
+        {:else if updates.version?.packaged !== false}
+          <button class="quiet" disabled={updates.checking} onclick={() => updates.check().catch(onerror)}>{t(updates.checking ? "updateChecking" : "updateCheck")}</button>
+        {/if}
+      </div>
+
+      </section>
+      <section>
       <h2>{t("sharing")}</h2>
       <p class="muted">{t("sharingHelp")}</p>
       {#if settings.shared}
@@ -110,6 +139,8 @@
         {#if !drives.length}<p class="muted">{t("sharingNoDrive")}</p>{/if}
       {/if}
 
+      </section>
+      <section>
       <h2>{t("order")}</h2>
       <p class="muted">{t("orderHelp")}</p>
       <label class="line">
@@ -130,6 +161,8 @@
         />
       {/each}
 
+      </section>
+      <section>
       <h2>{t("agents")}</h2>
       {#each known.errors as [file, why]}
         <p class="bad">{t("badFile")} : {file}<br />{why}</p>
@@ -137,6 +170,7 @@
       <ul>
         {#each known.agents as a (a.id)}
           <li>
+            <Badge agent={a.id} name={a.name} size={28} />
             <span class="who">{a.name}</span>
             {#if !a.installed}<small class="muted">{t("notInstalled")}</small>{/if}
             {#if a.builtin && a.custom}<small class="muted">{t("customized")}</small>{/if}
@@ -146,7 +180,8 @@
           </li>
         {/each}
       </ul>
-      <button class="quiet" onclick={() => (editing = "")}>+ {t("addAgent")}</button>
+      <button class="quiet" onclick={() => (editing = "")}><Icon name="plus" />{t("addAgent")}</button>
+      </section>
     {/if}
   </div>
 </div>
@@ -162,14 +197,21 @@
     padding: 24px;
   }
   h1 {
-    margin: 0 0 20px;
-    font-size: 20px;
+    margin: 12px 0 20px;
+    font-size: 28px;
+    font-weight: 700;
     color: var(--strong);
   }
   h2 {
-    margin: 32px 0 4px;
-    font-size: 16px;
+    margin: 0 0 4px;
+    font-size: 17px;
     color: var(--strong);
+  }
+  section {
+    margin-bottom: 14px;
+    padding: 20px;
+    border-radius: 16px;
+    background: var(--side);
   }
   h3 {
     margin: 20px 0 6px;
@@ -203,11 +245,8 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 6px 0 6px 12px;
-    border-radius: 6px;
-  }
-  li:hover {
-    background: var(--side);
+    --behind: var(--side);
+    padding: 6px 0;
   }
   .who {
     flex: 1;

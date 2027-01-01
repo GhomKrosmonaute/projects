@@ -225,3 +225,71 @@ fn a_session_changed_inside_the_agent_is_followed() {
     let saved = conv.saved();
     assert_eq!((saved.slots[0].session_id.as_deref(), saved.slots[0].seen), (Some("new"), 1), "only what follows the change");
 }
+
+/// Two agents that write the model they were given, `$1` being the session id.
+fn with_models(dir: &Path, switch: &str) -> Registry {
+    let mut reg = Registry::default();
+    for id in ["a", "b"] {
+        let body = format!("echo \"$*\" >> {}/{id}.args\n{END}\ncat > {}/{id}.keys", dir.display(), dir.display());
+        let mut def = fake(dir, id, &body, "");
+        def.launch.model_args = vec!["--model={model}".into()];
+        let models = format!("low = '{id}-small'\nhigh = '{id}-big'\nswitch = [{switch}]");
+        def.models = toml::from_str(&models).unwrap();
+        reg.agents.insert(id.into(), def);
+    }
+    reg
+}
+
+fn last_args(dir: &Path, id: &str) -> String {
+    std::thread::sleep(Duration::from_millis(300));
+    let all = std::fs::read_to_string(dir.join(format!("{id}.args"))).unwrap();
+    all.lines().last().unwrap().split(' ').filter(|a| a.starts_with("--model")).collect()
+}
+
+fn chain(model: &str) -> Vec<(String, Option<String>)> {
+    vec![("a".into(), Some(model.into())), ("b".into(), None)]
+}
+
+#[test]
+fn the_next_agent_takes_an_equivalent_model() {
+    // By level, by the agent's own name for it, or unknown: the next agent's default.
+    for (model, a, b) in [("high", "a-big", "b-big"), ("a-small", "a-small", "b-small"), ("other", "other", "")] {
+        let tmp = tempfile::tempdir().unwrap();
+        let cfg = Config { chain: chain(model), ..conv_config(tmp.path()) };
+        let reg = with_models(tmp.path(), "");
+        let mut conv = Conversation::new(reg, cfg, Some("go".into()), Arc::new(|_| {})).unwrap();
+        step_until(&mut conv, |u| u.iter().any(|u| matches!(u, Update::TurnEnd { .. })));
+        assert_eq!(last_args(tmp.path(), "a"), format!("--model={a}"));
+        conv.force_exhausted(None);
+        step_until(&mut conv, |u| starts(u) == ["b Relay false"]);
+        let expected = if b.is_empty() { String::new() } else { format!("--model={b}") };
+        assert_eq!(last_args(tmp.path(), "b"), expected);
+    }
+}
+
+#[test]
+fn changing_the_model_resumes_the_session() {
+    let tmp = tempfile::tempdir().unwrap();
+    let cfg = Config { chain: chain("low"), ..conv_config(tmp.path()) };
+    let mut conv = Conversation::new(with_models(tmp.path(), ""), cfg, Some("go".into()), Arc::new(|_| {})).unwrap();
+    step_until(&mut conv, |u| u.iter().any(|u| matches!(u, Update::TurnEnd { .. })));
+    conv.set_model(Some("high".into()));
+    step_until(&mut conv, |u| starts(u) == ["a First true"]);
+    assert_eq!(last_args(tmp.path(), "a"), "--model=a-big");
+    assert_eq!(conv.chosen_model().as_deref(), Some("high"));
+    assert!(conv.saved().slots.iter().all(|s| s.model.as_deref() == Some("high")));
+}
+
+#[test]
+fn changing_the_model_types_in_an_agent_that_can() {
+    let tmp = tempfile::tempdir().unwrap();
+    let cfg = Config { chain: chain("low"), ..conv_config(tmp.path()) };
+    let reg = with_models(tmp.path(), r#""/model {model}", "\r""#);
+    let mut conv = Conversation::new(reg, cfg, Some("go".into()), Arc::new(|_| {})).unwrap();
+    step_until(&mut conv, |u| u.iter().any(|u| matches!(u, Update::TurnEnd { .. })));
+    conv.set_model(Some("high".into()));
+    let keys = tmp.path().join("a.keys");
+    let all = step_until(&mut conv, |_| std::fs::read_to_string(&keys).is_ok_and(|k| k.contains('\n')));
+    assert_eq!(std::fs::read_to_string(&keys).unwrap(), "/model a-big\n");
+    assert!(starts(&all).is_empty(), "the session goes on");
+}

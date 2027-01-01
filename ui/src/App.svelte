@@ -1,6 +1,8 @@
 <script lang="ts">
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import Confirm from "./Confirm.svelte";
+  import Avatar from "./Avatar.svelte";
+  import Icon from "./Icon.svelte";
   import Home from "./Home.svelte";
   import Project from "./Project.svelte";
   import Settings from "./Settings.svelte";
@@ -9,6 +11,10 @@
   import { chats } from "./lib/chats.svelte";
   import { docs } from "./lib/docs.svelte";
   import { setLanguage, t } from "./lib/i18n.svelte";
+  import { updates } from "./lib/updates.svelte";
+  import UpdateButton from "./UpdateButton.svelte";
+  import { looks } from "./lib/looks.svelte";
+  import { models } from "./lib/models.svelte";
 
   let tabs = $state<P[]>([]);
   let active = $state<string | null>(null);
@@ -45,29 +51,25 @@
     api.closeSharedTab(p.remote).catch(fail);
   }
   api.settings().then((s) => setLanguage(s.language), fail);
+  api.agents().then((l) => (looks.learn(l.agents), models.learn(l.agents)), fail);
 
   function show(project: P) {
     if (!tabs.some((p) => p.path === project.path)) tabs.push(project);
     active = project.path;
   }
 
-  let update = $state.raw<{ version: string; install: boolean } | null>(null);
-  let updating = $state(false);
   $effect(() => {
     // Offline or no release yet: not worth an error message.
-    const check = () => api.checkUpdate().then((u) => (update = u), console.warn);
+    const check = () => updates.check().catch(console.warn);
     check();
     const timer = setInterval(check, 6 * 3600_000);
     return () => clearInterval(timer);
   });
   function install() {
     const [working, unsaved] = [chats.working(), docs.dirty()];
+    const run = () => void updates.install().catch(fail);
     if (working || unsaved) ask(working && t("updateWorking"), unsaved, run, t("updateStop"));
     else run();
-    function run() {
-      updating = true;
-      api.installUpdate().catch(fail).finally(() => (updating = false));
-    }
   }
 
   getCurrentWindow()
@@ -100,48 +102,51 @@
 
 <div class="app">
   <nav>
-    <button class={["tab", active === null && "on"]} onclick={() => (active = null)}>{t("home")}</button>
+    <button class={["tab", active === null && "on"]} onclick={() => (active = null)}><Icon name="home" />{t("home")}</button>
     {#each tabs as p (p.path)}
       <div class={["tab", active === p.path && "on"]}>
-        <button class="name cut" title={p.path} onclick={() => (active = p.path)}>{p.name}</button>
-        <button class="x" title={t("close")} aria-label={`${t("close")} ${p.name}`} onclick={() => close(p.path)}>×</button>
+        <button class="name" title={p.path} onclick={() => (active = p.path)}>
+          <Avatar name={p.name} size={20} /><span class="cut">{p.name}</span>
+        </button>
+        <button class="icon" title={t("close")} aria-label={`${t("close")} ${p.name}`} onclick={() => close(p.path)}><Icon name="close" size={14} /></button>
       </div>
     {/each}
     {#each absent as p (p.remote)}
       <div class={["tab absent", active === ABSENT + p.remote && "on"]}>
-        <button class="name cut" title={`${p.remote} (${t("notCloned")})`} onclick={() => (active = ABSENT + p.remote)}
-          >{p.name}</button
+        <button class="name" title={`${p.remote} (${t("notCloned")})`} onclick={() => (active = ABSENT + p.remote)}
+          ><Avatar name={p.name} size={20} /><span class="cut">{p.name}</span></button
         >
-        <button class="x" title={t("close")} aria-label={`${t("close")} ${p.name}`} onclick={() => dropAbsent(p)}>×</button>
+        <button class="icon" title={t("close")} aria-label={`${t("close")} ${p.name}`} onclick={() => dropAbsent(p)}><Icon name="close" size={14} /></button>
       </div>
     {/each}
-    <button class={["tab end", active === SETTINGS && "on"]} onclick={() => (active = SETTINGS)}>{t("settings")}</button>
+    <button class={["tab end", active === SETTINGS && "on"]} onclick={() => (active = SETTINGS)}><Icon name="settings" />{t("settings")}</button>
   </nav>
   {#if error}
     <p class="error" role="alert">
       <span>{error}</span>
-      <button onclick={() => (error = "")}>{t("dismiss")}</button>
+      <button class="quiet" onclick={() => (error = "")}>{t("dismiss")}</button>
     </p>
   {/if}
-  {#if update}
+  {#if updates.announced}
     <p class="update" role="status">
-      <span>{t("updateReady", { version: update.version })}</span>
-      <button class="primary" disabled={updating} onclick={update.install ? install : () => api.openReleases().catch(fail)}>
-        {t(updating ? "updateLoading" : update.install ? "updateNow" : "openReleases")}
-      </button>
-      <button class="quiet" disabled={updating} onclick={() => (update = null)}>{t("later")}</button>
+      <span>{t("updateReady", { version: updates.announced })}</span>
+      <UpdateButton oninstall={install} />
+      <button class="quiet" disabled={updates.progress !== null} onclick={updates.dismiss}>{t("later")}</button>
     </p>
   {/if}
   <!-- Views stay mounted: a hidden project keeps its terminals. -->
   <main hidden={active !== null}><Home onopen={show} onerror={fail} visible={active === null} /></main>
-  {#if active === SETTINGS}<main><Settings projects={tabs} onerror={fail} /></main>{/if}
+  {#if active === SETTINGS}<main><Settings projects={tabs} onerror={fail} oninstall={install} /></main>{/if}
   {#each absent as p (p.remote)}
     {#if active === ABSENT + p.remote}
       <main class="elsewhere">
+        <Avatar name={p.name} size={64} />
         <h1>{p.name}</h1>
         <p class="muted">{p.remote}</p>
         <p>{t("absentProject")}</p>
-        <button class="primary" disabled={cloning} onclick={() => cloneAbsent(p)}>{t(cloning ? "cloning" : "clone")}</button>
+        <button class="primary" disabled={cloning} onclick={() => cloneAbsent(p)}>
+          <Icon name="pull" />{t(cloning ? "cloning" : "clone")}
+        </button>
       </main>
     {/if}
   {/each}
@@ -167,9 +172,6 @@
   .update span {
     flex: 1;
   }
-  .update .primary {
-    padding: 5px 12px;
-  }
   .app {
     height: 100%;
     display: flex;
@@ -178,45 +180,47 @@
   nav {
     display: flex;
     gap: 4px;
-    padding: 6px 8px;
+    padding: 8px;
     background: var(--rail);
   }
   .tab {
     display: flex;
     align-items: center;
-    min-width: 90px;
+    min-width: 0;
     max-width: 220px;
-    border-radius: 6px;
+    height: 34px;
+    border-radius: 10px;
     color: var(--muted);
   }
   button.tab {
     flex: none;
-    padding: 6px 14px;
+    gap: 8px;
+    padding: 0 14px 0 12px;
   }
   .end {
     margin-left: auto;
   }
   .tab:hover {
-    background: var(--side);
+    background: var(--main);
     color: var(--text);
   }
   .tab.on {
-    background: var(--main);
+    background: var(--line);
     color: var(--strong);
   }
   .name {
-    padding: 6px 4px 6px 14px;
+    min-width: 0;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 4px 0 8px;
   }
-  .x {
-    flex: none;
-    width: 24px;
-    height: 24px;
-    margin-right: 4px;
-    font-size: 16px;
-    line-height: 1;
-  }
-  .x:hover {
-    background: var(--hover);
+  .tab .icon {
+    width: 22px;
+    height: 22px;
+    margin-right: 6px;
+    border-radius: 6px;
   }
   main {
     flex: 1;
@@ -226,12 +230,19 @@
     font-style: italic;
   }
   .elsewhere {
-    padding: 48px 24px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
     text-align: center;
   }
+  .elsewhere p {
+    margin: 0 0 16px;
+  }
   .elsewhere h1 {
-    margin: 0 0 4px;
-    font-size: 20px;
+    margin: 18px 0 4px;
+    font-size: 22px;
     color: var(--strong);
   }
   .error {
@@ -240,8 +251,9 @@
     gap: 16px;
     margin: 0;
     padding: 8px 16px;
-    background: #4b2a2e;
-    color: #ffd9db;
+    align-items: center;
+    background: #5a2740;
+    color: #ffdfe2;
     user-select: text;
   }
 </style>

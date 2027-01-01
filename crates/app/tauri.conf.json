@@ -39,6 +39,9 @@
     "licenseFile": "../../LICENSE",
     "publisher": "Ghom",
     "longDescription": "Ghom Projects opens your Git projects in tabs, with their worktrees, their graph, a code editor and coding agents that take over from one another when a quota runs out.",
+    "macOS": {
+      "signingIdentity": "-"
+    },
     "linux": {
       "deb": {
         "depends": [

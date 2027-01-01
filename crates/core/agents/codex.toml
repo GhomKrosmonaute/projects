@@ -1,6 +1,7 @@
 schema = 1
 id = "codex"
 name = "Codex"
+color = "#ee6fb5"
 
 [launch]
 command = ["codex"]
@@ -59,7 +60,13 @@ reset = "/resetsAt"
 exhausted_patterns = ["You've hit your usage limit"]
 retry_after_secs = 1800
 
-[completion]
+[models]
+low = "gpt-6-luna"
+medium = "gpt-6.2-sol"
+high = "gpt-6.3-astra"
+list_command = ["codex", "debug", "models"]
+list_pattern = '"slug":"(?P<id>[^"]+)","display_name":"(?P<name>[^"]+)"'
+
+[headless]
 command = ["codex", "exec", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only", "--model", "{model}", "{prompt}"]
-model = "gpt-6-luna"
 timeout_secs = 15

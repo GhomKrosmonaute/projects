@@ -1,7 +1,9 @@
+use crate::process::{RunOptions, run};
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 pub const SCHEMA: u32 = 1;
 
@@ -19,6 +21,9 @@ pub struct AgentDef {
     pub name: String,
     #[serde(default)]
     pub icon: Option<String>,
+    /// `#rrggbb`, to recognize the agent at a glance.
+    #[serde(default)]
+    pub color: Option<String>,
     pub launch: Launch,
     #[serde(default)]
     pub trust: Option<Trust>,
@@ -31,7 +36,9 @@ pub struct AgentDef {
     #[serde(default)]
     pub quota: Option<Quota>,
     #[serde(default)]
-    pub completion: Option<Completion>,
+    pub models: Models,
+    #[serde(default)]
+    pub headless: Option<Headless>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -182,11 +189,64 @@ pub struct Scope {
     pub window: String,
 }
 
+/// The names this agent gives to its models. Everything is optional.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Models {
+    /// Equivalent models across agents: a conversation keeps its level when another agent takes over.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub low: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub medium: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub high: Option<String>,
+    /// Other models to offer.
+    pub others: Vec<String>,
+    /// Prints every available model.
+    pub list_command: Vec<String>,
+    /// Finds them in that output. Named groups: `id` and, optionally, `name`.
+    pub list_pattern: Option<String>,
+    /// Typed in the running agent to change its model, one key sequence after the other.
+    /// When empty, the session is stopped and resumed with the new model.
+    pub switch: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Level {
+    Low,
+    Medium,
+    High,
+}
+
+impl Level {
+    pub const ALL: [Self; 3] = [Self::Low, Self::Medium, Self::High];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|l| l.name() == s)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Model {
+    pub id: String,
+    pub name: String,
+}
+
+/// One question, one answer on the standard output: completion, commit messages.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Completion {
+pub struct Headless {
+    /// `{prompt}` and `{model}`, which is the `low` one unless the user chose another.
     pub command: Vec<String>,
-    pub model: String,
     #[serde(default = "default_timeout")]
     pub timeout_secs: u64,
 }
@@ -220,6 +280,12 @@ impl AgentDef {
         if self.id.is_empty() || !self.id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
             bail!("invalid agent id '{}'", self.id);
         }
+        if let Some(c) = &self.color {
+            let digits = c.strip_prefix('#').unwrap_or_default();
+            if digits.len() != 6 || !digits.chars().all(|c| c.is_ascii_hexdigit()) {
+                bail!("agent '{}': color must look like #5865f2", self.id);
+            }
+        }
         if self.launch.command.first().is_none_or(String::is_empty) {
             bail!("agent '{}': launch.command is empty", self.id);
         }
@@ -237,6 +303,22 @@ impl AgentDef {
                 bail!("agent '{}': discover.pattern needs an 'id' group", self.id);
             }
         }
+        if let Some(p) = &self.models.list_pattern {
+            let re = regex::Regex::new(p).with_context(|| format!("agent '{}': bad pattern", self.id))?;
+            if re.capture_names().flatten().all(|n| n != "id") {
+                bail!("agent '{}': models.list_pattern needs an 'id' group", self.id);
+            }
+        } else if !self.models.list_command.is_empty() {
+            bail!("agent '{}': models.list_command needs models.list_pattern", self.id);
+        }
+        if let Some(h) = &self.headless {
+            if h.command.iter().all(|a| !a.contains("{prompt}")) {
+                bail!("agent '{}': headless.command needs {{prompt}}", self.id);
+            }
+            if self.models.low.is_none() && h.command.iter().any(|a| a.contains("{model}")) {
+                bail!("agent '{}': headless.command uses {{model}}, so models.low is needed", self.id);
+            }
+        }
         if let Some(q) = &self.quota {
             let patterns = q.exhausted_patterns.iter().chain(&q.pattern).chain(&q.until).chain(&q.reset_pattern);
             for p in patterns.chain(q.scopes.iter().flat_map(|s| [&s.model, &s.window])) {
@@ -248,6 +330,47 @@ impl AgentDef {
 
     pub fn installed(&self) -> bool {
         which::which(&self.launch.command[0]).is_ok()
+    }
+
+    fn level(&self, level: Level) -> Option<&String> {
+        match level {
+            Level::Low => self.models.low.as_ref(),
+            Level::Medium => self.models.medium.as_ref(),
+            Level::High => self.models.high.as_ref(),
+        }
+        .filter(|m| !m.is_empty())
+    }
+
+    /// The agent's own name for a model chosen by level or by name. None: whatever the agent uses by itself.
+    pub fn model(&self, wanted: Option<&str>) -> Option<String> {
+        let wanted = wanted.filter(|w| !w.is_empty())?;
+        Level::parse(wanted).map_or_else(|| Some(wanted.into()), |l| self.level(l).cloned())
+    }
+
+    /// The level of a choice, so that another agent can offer the same.
+    pub fn level_of(&self, wanted: &str) -> Option<Level> {
+        Level::parse(wanted).or_else(|| Level::ALL.into_iter().find(|l| self.level(*l).is_some_and(|m| m == wanted)))
+    }
+
+    /// Every model the agent can use, asked to the agent itself when it can tell.
+    pub fn list_models(&self) -> Result<Vec<Model>> {
+        let named = |id: &String| Model { id: id.clone(), name: id.clone() };
+        let levels = Level::ALL.into_iter().filter_map(|l| self.level(l));
+        let mut found = vec![];
+        if let (Some(p), false) = (&self.models.list_pattern, self.models.list_command.is_empty()) {
+            let opts = RunOptions { unset_env: &self.launch.unset_env, ..Default::default() };
+            let out = run(&self.models.list_command, Duration::from_secs(20), opts)?;
+            for c in regex::Regex::new(p)?.captures_iter(&out) {
+                let Some(id) = c.name("id").map(|m| m.as_str().to_owned()) else { continue };
+                let name = c.name("name").map_or_else(|| id.clone(), |m| m.as_str().to_owned());
+                found.push(Model { id, name });
+            }
+            anyhow::ensure!(!found.is_empty(), "{} listed no model", self.name);
+        }
+        found.extend(levels.chain(&self.models.others).map(named));
+        let mut seen = std::collections::BTreeSet::new();
+        found.retain(|m| seen.insert(m.id.clone()));
+        Ok(found)
     }
 
     /// Full argument list. Skip-permissions arguments are always part of it.
@@ -450,5 +573,40 @@ mod tests {
         let reg = Registry::load(dir.path());
         assert_eq!(reg.get("agy").unwrap().name, "Mine");
         assert_eq!(reg.errors.len(), 1);
+    }
+
+    #[test]
+    fn levels_have_a_name_for_every_builtin() {
+        for def in Registry::builtin().agents.values() {
+            for l in Level::ALL {
+                let name = def.model(Some(l.name())).unwrap();
+                assert_eq!(def.level_of(&name), Some(l), "{}", def.id);
+            }
+            assert_eq!(def.model(Some("exact")).as_deref(), Some("exact"));
+            assert_eq!(def.model(None), None);
+            assert_eq!(def.level_of("exact"), None);
+        }
+    }
+
+    #[test]
+    fn lists_models() {
+        let base = "schema=1\nid='x'\nname='X'\n[launch]\ncommand=['x']\nskip_permissions_args=['-y']\n[models]\n";
+        let def = AgentDef::parse(&format!("{base}low='a'\nothers=['b','a']")).unwrap();
+        assert_eq!(def.list_models().unwrap().iter().map(|m| &*m.id).collect::<Vec<_>>(), ["a", "b"]);
+        assert_eq!(def.model(Some("high")), None, "an unknown level leaves the agent's default");
+        let asks = format!("{base}list_command=['git','--version']\nlist_pattern='(?P<id>git) (?P<name>version)'");
+        let found = AgentDef::parse(&asks).unwrap().list_models().unwrap();
+        assert_eq!(found, [Model { id: "git".into(), name: "version".into() }]);
+        assert!(AgentDef::parse(&format!("{base}list_command=['git']")).is_err());
+        let headless = "[headless]\ncommand=['x','{prompt}','{model}']";
+        assert!(AgentDef::parse(&format!("{base}{headless}")).is_err());
+        assert!(AgentDef::parse(&format!("{base}low='a'\n{headless}")).is_ok());
+    }
+
+    #[test]
+    fn colors_are_checked() {
+        let base = "schema=1\nid='x'\nname='X'\n[launch]\ncommand=['x']\nskip_permissions_args=['-y']\n";
+        assert!(AgentDef::parse(&format!("color='#5865f2'\n{base}")).is_ok());
+        assert!(AgentDef::parse(&format!("color='red'\n{base}")).is_err());
     }
 }

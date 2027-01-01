@@ -1,6 +1,7 @@
 schema = 1
 id = "agy"
 name = "Antigravity"
+color = "#3cc47c"
 
 [launch]
 command = ["agy"]
@@ -52,7 +53,13 @@ scopes = [
   { model = "", window = "^gemini-" },
 ]
 
-[completion]
+[models]
+low = "gemini-helium-low"
+medium = "gemini-4-neon-medium"
+high = "gemini-4-carbon-high"
+list_command = ["agy", "models"]
+list_pattern = '(?m)^(?P<id>[^\s]+)\t(?P<name>.+?)\s*$'
+
+[headless]
 command = ["agy", "-p", "{prompt}", "--model", "{model}"]
-model = "gemini-helium-low"
 timeout_secs = 15

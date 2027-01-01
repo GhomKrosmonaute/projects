@@ -47,6 +47,7 @@
   .actions {
     display: flex;
     flex-wrap: wrap;
-    margin-left: -10px;
+    gap: 8px;
+    margin-top: 12px;
   }
 </style>

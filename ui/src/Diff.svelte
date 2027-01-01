@@ -56,7 +56,7 @@
   }
   .file {
     margin-top: 12px;
-    padding-block: 6px;
+    padding-block: 7px;
     background: var(--side);
     color: var(--strong);
     font-weight: 600;

@@ -1,18 +1,21 @@
 :root {
-  --rail: #1e1f22;
-  --side: #2b2d31;
-  --main: #313338;
-  --hover: #3a3c42;
-  --line: #3f4147;
-  --text: #dbdee1;
-  --strong: #f2f3f5;
-  --muted: #a3a6ad;
+  --rail: #181930;
+  --side: #1f213a;
+  --main: #272945;
+  --hover: #32355a;
+  --line: #3b3e68;
+  --text: #dfe1f4;
+  --strong: #fff;
+  --muted: #a8abcf;
   --accent: #5865f2;
-  --accent-hover: #4752c4;
-  --danger: #fa777c;
+  --accent-hover: #6a76f6;
+  --danger: #ff8a8e;
+  --sun: #ffc53d;
+  /* Text on a bright color. */
+  --ink: #1c1d42;
   --mono: "JetBrains Mono", "Cascadia Mono", "DejaVu Sans Mono", Menlo, Consolas, monospace;
   color-scheme: dark;
-  font: 14px/1.4 "gg sans", "Noto Sans", "Segoe UI", system-ui, sans-serif;
+  font: 14px/1.4 "Rubik Variable", "Noto Sans", "Segoe UI", system-ui, sans-serif;
   color: var(--text);
   background: var(--main);
 }
@@ -34,7 +37,8 @@ button {
   border: 0;
   background: none;
   cursor: pointer;
-  border-radius: 4px;
+  border-radius: 8px;
+  transition: background-color 0.12s, color 0.12s;
 }
 button:disabled {
   opacity: 0.5;
@@ -44,13 +48,38 @@ button:disabled {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
+.primary,
+.quiet,
+.danger-button {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 14px;
+  font-weight: 500;
+  white-space: nowrap;
+}
 .primary {
   background: var(--accent);
   color: #fff;
-  padding: 7px 14px;
+}
+.primary:disabled {
+  background: var(--line);
+  color: var(--text);
+  opacity: 0.75;
+}
+.primary:active:not(:disabled),
+.quiet:active:not(:disabled) {
+  transform: translateY(1px);
 }
 .primary:hover:not(:disabled) {
   background: var(--accent-hover);
+}
+::placeholder {
+  color: var(--muted);
+  opacity: 1;
 }
 .muted {
   color: var(--muted);
@@ -71,29 +100,33 @@ button:disabled {
   background: var(--rail);
   border-radius: 5px;
 }
+::-webkit-scrollbar-thumb:hover {
+  background: var(--line);
+}
 input,
 textarea,
 select {
   font: inherit;
   color: inherit;
+  min-height: 34px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 8px;
   background: var(--rail);
-  padding: 8px 10px;
+  padding: 6px 12px;
 }
 /* The native arrow brings a native look with it. */
 select {
   appearance: none;
-  padding-right: 28px;
+  padding-right: 30px;
   background: var(--rail)
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%23a3a6ad' stroke-width='1.5'%3E%3Cpath d='m1 1 4 4 4-4'/%3E%3C/svg%3E")
     no-repeat right 10px center;
 }
 input[type="checkbox"] {
+  min-height: 0;
   accent-color: var(--accent);
 }
 .danger-button {
-  padding: 7px 14px;
   background: #c9353b;
   color: #fff;
 }
@@ -101,24 +134,37 @@ input[type="checkbox"] {
   background: #a82a30;
 }
 .quiet {
-  padding: 5px 10px;
+  background: #ffffff12;
+  color: var(--text);
+}
+/* Bare: only an icon, its background comes with the pointer. */
+.icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
   color: var(--muted);
 }
+.icon:hover:not(:disabled) {
+  background: #ffffff1f;
+  color: var(--strong);
+}
 .quiet:hover:not(:disabled) {
-  background: var(--hover);
-  color: var(--text);
+  background: #ffffff24;
+  color: var(--strong);
 }
 dialog {
   width: min(480px, 90vw);
-  padding: 20px;
+  padding: 24px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 16px;
   background: var(--main);
   color: var(--text);
   box-shadow: 0 8px 32px #0008;
 }
 dialog::backdrop {
-  background: #000a;
+  background: #0d0e20b8;
 }
 dialog h2 {
   margin: 0 0 16px;
@@ -130,4 +176,12 @@ dialog footer {
   justify-content: flex-end;
   gap: 8px;
   margin-top: 20px;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
 }
